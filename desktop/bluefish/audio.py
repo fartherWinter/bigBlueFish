@@ -152,9 +152,15 @@ class Speaker(QObject):
         self.output = QAudioOutput(self)
         self.player.setAudioOutput(self.output)
         self.buffer = QBuffer(self)
+        self.preparing = False
         self.player.errorOccurred.connect(lambda *_: self.notice.emit("播放失败，请检查音频设备。"))
 
+    @property
+    def active(self):
+        return self.preparing or self.player.playbackState() == QMediaPlayer.PlayingState
+
     def stop(self):
+        self.preparing = False
         self.jobs.cancel("voice")
         self.player.stop()
         self.player.setSource(QUrl())
@@ -163,10 +169,17 @@ class Speaker(QObject):
 
     def speak(self, text, *, rate=1.0):
         self.stop()
+        self.preparing = True
+
+        def failed(_):
+            self.preparing = False
+            self.notice.emit("在线和本机朗读都不可用。")
+
         self.jobs.run("voice", lambda stop, _: synthesize(text, stop), lambda data: self.play(data, rate),
-                      lambda _: self.notice.emit("在线和本机朗读都不可用。"))
+                      failed)
 
     def play(self, result, rate=1.0):
+        self.preparing = False
         if not result:
             return
         data, source = result

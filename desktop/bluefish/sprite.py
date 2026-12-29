@@ -46,7 +46,10 @@ from .actions import (
     idle_choices,
 )
 from .emotion import Emotion
+from .diving import Dive
+from .knock import Knock
 from .paths import FISH
+from .postcards import paint_envelope, paint_keepsake
 
 FLOATING = Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
 LAND_CUT, LAND_REBOUND, LAND_END = 65, 185, 204
@@ -290,6 +293,7 @@ class Sprite(QWidget):
     chat = Signal()
     menu = Signal(QPoint)
     sleep_changed = Signal(bool)
+    looked_around = Signal()
 
     def __init__(self, settings, allow_attention=lambda: True):
         super().__init__(None, FLOATING)
@@ -316,6 +320,12 @@ class Sprite(QWidget):
         self.stage = "初识"
         self.tired_until = 0
         self.focused = settings.value("focus", False, bool)
+        self.dive = Dive(settings, self)
+        self.knock = Knock(self)
+        self.envelope = False
+        self.keepsake = ""
+        self.manual_show = False
+        self.mailing = False
         self.quiet = settings.value("quiet", False, bool)
         self.passthrough = settings.value("passthrough", False, bool)
         self.anchor = None
@@ -355,6 +365,10 @@ class Sprite(QWidget):
             self.bubble.place(self.geometry(), area, self.action != self.bubble.emotion.action)
 
     def set_passthrough(self, enabled):
+        if enabled:
+            self.knock.cancel()
+            self.envelope = False
+            self.update()
         self.passthrough = enabled
         self.settings.setValue("passthrough", enabled)
         self.click.stop()
@@ -374,9 +388,16 @@ class Sprite(QWidget):
             point = default
         self.move(fit(point, self.size(), work_area(point + self.rect().center())))
 
-    def play(self, name, direction=0, *, reaction=None, gesture=False, follow=(), end=None):
+    def play(self, name, direction=0, *, reaction=None, gesture=False, follow=(), end=None,
+             knocking=False):
         if self.sleeping and name != self.sleep_action:
             return
+        if not knocking:
+            self.knock.cancel()
+        self.envelope = False
+        self.keepsake = ""
+        self.manual_show = False
+        self.mailing = False
         if self.action:
             previous = self.clips[self.action]
             previous.stop()
@@ -422,13 +443,16 @@ class Sprite(QWidget):
         if self.direction and 24 < index < 210 and self.isVisible() and not self.bubble.isVisible():
             point = self.pos() + QPoint(self.direction, 0)
             self.move(fit(point, self.size(), work_area(self.geometry().center())))
-        if (index % 5 == 0 and (self.action == IDLE or self.looked) and not self.passthrough
+        if self.knock.active:
+            if index % 3 == 0 and self.knock.waiting:
+                self.knock.sense(QCursor.pos())
+        elif (index % 5 == 0 and (self.action == IDLE or self.looked) and not self.passthrough
                 and self.isVisible() and not self.suspended and not self.calm):
             self.sense_cursor(QCursor.pos())
 
     @property
     def calm(self):
-        return self.quiet or self.focused or monotonic() < self.tired_until
+        return self.quiet or self.focused or self.dive.active or monotonic() < self.tired_until
 
     def sense_cursor(self, point):
         if not self.geometry().adjusted(-24, -24, 24, 24).contains(point):
@@ -446,6 +470,7 @@ class Sprite(QWidget):
             self.looked = True
             if LOOK in self.paths and self.allow_attention():
                 self.play(LOOK, gesture=True, end=65)
+                self.looked_around.emit()
 
     def seek_attention(self):
         now = monotonic()
@@ -512,6 +537,8 @@ class Sprite(QWidget):
             self.play(self.voice_action)
         elif self.bubble.dots.isActive():
             self.play(self.choreography.reply("", Emotion.THINKING, ""), reaction=Emotion.THINKING)
+        elif self.knock.active:
+            self.knock.next_action()
         elif self.follow and not self.calm and self.can_perform() and not self.bubble.isVisible():
             (name, direction, end), *rest = self.follow
             if direction and not self.settings.value("roam", True, bool):
@@ -531,7 +558,9 @@ class Sprite(QWidget):
         elif self.gesture or self.thinking or self.click.isActive() or self.anchor is not None:
             self.play(IDLE)
         elif self.calm:
-            self.play(self.choreography.choose_idle(("写代码", *STILL) if self.focused else STILL))
+            choices = ("轻快记录", "写代码", *STILL) if self.dive.active else (
+                ("写代码", *STILL) if self.focused else STILL)
+            self.play(self.choreography.choose_idle(choices))
         elif self.seek_attention():
             return
         elif (self.settings.value("roam", True, bool) and random.random() < 0.17
@@ -558,6 +587,17 @@ class Sprite(QWidget):
                 painter.translate(0, self.height() * dip)
                 painter.scale(1, 1 - dip)
             painter.drawPixmap(self.rect(), self.image)
+            if self.keepsake or self.envelope or self.knock.active or self.dive.active:
+                painter.scale(self.width() / 640, self.height() / 360)
+                if self.keepsake:
+                    paint_keepsake(painter, self.keepsake, self.clips[self.action].currentFrameNumber())
+                if self.envelope:
+                    paint_envelope(painter)
+                if self.knock.active:
+                    self.knock.paint(painter)
+                if self.dive.active and not (self.sleeping or self.dragging or self.quiet
+                                             or self.manual_show or self.bubble.isVisible()):
+                    self.dive.paint(painter)
             painter.end()
 
     def pat(self):
@@ -573,6 +613,9 @@ class Sprite(QWidget):
             self.play(self.choreography.touch(self.head_pat, self.idle_preference), gesture=True)
 
     def cancel_interaction(self):
+        self.knock.cancel()
+        self.envelope = False
+        self.keepsake = ""
         self.click.stop()
         self.drag_count = 0
         self.follow = ()
@@ -582,7 +625,7 @@ class Sprite(QWidget):
         if self.dragging:
             self.dragging = False
             self.setCursor(Qt.OpenHandCursor)
-        if self.gesture:
+        if self.gesture or self.mailing:
             self.play(IDLE)
 
     def can_perform(self):
@@ -590,7 +633,7 @@ class Sprite(QWidget):
                 and not self.suspended and not self.thinking and not self.voice_action
                 and not self.bubble.dots.isActive())
 
-    def perform(self, name):
+    def perform(self, name, *, keepsake=""):
         if self.can_perform():
             self.click.stop()
             self.bubble.hide()
@@ -598,6 +641,8 @@ class Sprite(QWidget):
             self.last_contact = monotonic()
             bow = ((SHY, 0, 66),) if name in STAGE_SHOWS and SHY in self.paths else ()
             self.play(name, follow=bow)
+            self.manual_show = name != IDLE
+            self.keepsake = keepsake
 
     def sleep(self, enabled):
         self.cancel_interaction()
@@ -659,6 +704,9 @@ class Sprite(QWidget):
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:
+            if self.knock.active and self.knock.visits == 2:
+                self.bubble.hide()
+            self.knock.cancel()
             self.anchor = event.position().toPoint()
         elif event.button() == Qt.RightButton:
             self.menu.emit(event.globalPosition().toPoint())
@@ -731,6 +779,7 @@ class Sprite(QWidget):
             self.clips[self.action].resume()
 
     def shutdown(self):
+        self.dive.close()
         self.cancel_interaction()
         self.settings.setValue("position", self.pos())
         self.bubble.close()

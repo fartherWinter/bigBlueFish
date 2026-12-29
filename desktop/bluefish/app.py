@@ -32,6 +32,7 @@ from .growth import Growth
 from .jobs import Jobs
 from .paths import ROOT
 from .sprite import SCALES, Sprite, fit, work_area
+from .tides import Tides
 from .windows import Chat, Memories, Preferences
 
 
@@ -95,6 +96,8 @@ class Companion:
         self.chat = Chat()
         self.chat.populate(self.conversation.session.messages)
         self.sprite = Sprite(self.settings, self.allow_attention)
+        self.tides = Tides(self.settings, self.sprite, self.story_available, self.play_show)
+        self.sprite.dive.changed.connect(self.dive_changed)
         self.favorites = self.settings.value("favorites", [], list)
         self.recent_shows = self.settings.value("recentShows", [], list)
         self.refresh_preferences()
@@ -206,6 +209,7 @@ class Companion:
             self.open_chat()
 
     def open_chat(self):
+        self.sprite.knock.cancel()
         if self.background:
             self.stop()
         if self.sprite.sleeping:
@@ -461,8 +465,17 @@ class Companion:
                 and QApplication.activeModalWidget() is None and QApplication.activePopupWidget() is None
                 and not desktop_busy())
 
+    def story_available(self):
+        sprite = self.sprite
+        return (sprite.can_perform() and not sprite.calm and not sprite.manual_show
+                and not sprite.knock.active and not sprite.bubble.isVisible()
+                and not sprite.click.isActive() and sprite.anchor is None
+                and not self.mic.source and not self.speaker.active and self.allow_attention())
+
     def block_care(self):
         return (not self.settings.value("careEnabled", True, bool)
+                or self.sprite.dive.active or self.sprite.knock.active
+                or self.sprite.mailing or self.sprite.envelope or self.sprite.keepsake != ""
                 or self.quiet or self.sprite.focused or self.sprite.sleeping or self.sprite.suspended
                 or not self.sprite.isVisible()
                 or self.chat.isVisible() or self.transcribing or self.sprite.dragging
@@ -472,11 +485,22 @@ class Companion:
         self.settings.setValue("focus", enabled)
         self.sprite.focused = enabled
         if enabled:
-            if self.background:
-                self.stop()
-            if self.sprite.can_perform() and not self.sprite.bubble.isVisible():
-                self.sprite.cancel_interaction()
-                self.sprite.play(IDLE)
+            self._pause_roaming()
+
+    def _pause_roaming(self):
+        if self.background:
+            self.stop()
+        self.sprite.knock.cancel()
+        if (self.sprite.can_perform() and not self.sprite.bubble.isVisible()
+                and not self.sprite.manual_show and not self.sprite.click.isActive()
+                and self.sprite.anchor is None):
+            self.sprite.cancel_interaction()
+            self.sprite.play(IDLE)
+
+    def dive_changed(self):
+        if self.sprite.dive.active and not self.sprite.dive.ready:
+            self._pause_roaming()
+        self.sprite.update()
 
     def check_in(self, now=None):
         now = now or datetime.now()
@@ -527,6 +551,7 @@ class Companion:
         else:
             self.suspensions.discard(source)
         self.sprite.suspended = bool(self.suspensions)
+        self.sprite.dive.paused(self.sprite.suspended)
         self.sprite.update_playback()
         if not self.suspensions and self.away_since is not None:
             seconds = monotonic() - self.away_since
@@ -553,7 +578,7 @@ class Companion:
 
     def play_show(self, name):
         if self.sprite.can_perform():
-            self.sprite.perform(name)
+            self.sprite.perform(name, keepsake=self.tides.keepsake(name))
             self.recent_shows = [name, *(item for item in self.recent_shows if item != name)][:6]
             self.settings.setValue("recentShows", self.recent_shows)
 
@@ -596,6 +621,7 @@ class Companion:
         menu.ensurePolished()
         menu.addAction(vector_menu_icon(menu, "chat"), "和深深聊天", self.open_chat)
         self.shows_menu(menu)
+        self.tides.add_menu(menu)
         menu.addAction(vector_menu_icon(menu, "pin"), "我的记忆", lambda: self.manage_memories(self.sprite))
         menu.addAction(vector_menu_icon(menu, "balance"), "查询余额", self.balance)
         menu.addSeparator()

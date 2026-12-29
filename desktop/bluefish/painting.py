@@ -1,7 +1,8 @@
-"""Shared drawing primitives for offline choreography."""
+"""Shared drawing primitives for offline choreography and live props."""
 
 from contextlib import contextmanager
 from functools import lru_cache
+from math import cos, sin, tau
 
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QBrush, QColor, QImage, QLinearGradient, QPainterPath, QPen
@@ -20,6 +21,15 @@ def arc(t, start, end):
     """A ballistic hop with a definite take-off and landing."""
     u = max(0, min(1, (t - start) / (end - start)))
     return 4 * u * (1 - u)
+
+
+def cradle_transform(p, t):
+    """Keep the live paper shoes aligned with the baked moon's moving tips."""
+    lift = ease(t, 14, 54) - ease(t, 113, 154)
+    swing = tau * (t - 54) / 76
+    p.translate(320 + 34 * lift * sin(swing), 330 - (64 + 9 * cos(2 * swing)) * lift)
+    p.rotate(7 * lift * sin(swing))
+    return lift, swing
 
 
 @lru_cache(maxsize=8)
@@ -146,6 +156,19 @@ def shade(top, bottom, light, dark):
     fill.setColorAt(0, QColor(light))
     fill.setColorAt(1, QColor(dark))
     return fill
+
+
+def heart(p, x, y, size):
+    p.save()
+    p.translate(x, y)
+    p.scale(size, size)
+    shape = QPainterPath()
+    shape.moveTo(0, 12)
+    shape.cubicTo(-26, -6, -7, -17, 0, -7)
+    shape.cubicTo(7, -17, 26, -6, 0, 12)
+    p.fillPath(shape, QColor("#f16183"))
+    p.strokePath(shape, outline("#fff0eb", 2))
+    p.restore()
 
 
 def sparkle(p, x, y, radius, color="#ffcf61"):

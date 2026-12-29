@@ -394,7 +394,7 @@ class Chat(QWidget):
 
     def bottom(self):
         bar = self.scroll.verticalScrollBar()
-        QTimer.singleShot(0, lambda: bar.setValue(bar.maximum()))
+        QTimer.singleShot(0, bar, lambda: bar.setValue(bar.maximum()))
 
     def populate(self, history):
         while self.messages.count():

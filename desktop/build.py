@@ -50,7 +50,7 @@ def freeze():
 def source_archive():
     sources = [
         "main.py", "prepare.py", "build.py", "share.py", "requirements.txt", "pytest.ini",
-        "BigBlueFish.iss", "README.md", "NOTICE.md", ".gitignore",
+        "BigBlueFish.iss", "README.md", "NOTICE.md", "docs/roadmap.md", ".gitignore",
         ".cache/upstream/packs-index.json", ".cache/upstream/assets/icon.ico",
         ".cache/upstream/LICENSE", ".cache/upstream/THIRD_PARTY_NOTICES.md",
     ]

@@ -1,10 +1,10 @@
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from threading import Event
 
 import pytest
-from PySide6.QtCore import QEvent, QPoint, Qt, QTimer
+from PySide6.QtCore import QEvent, QPoint, QSettings, Qt, QTimer
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QLabel, QMenu, QScrollArea, QToolButton
+from PySide6.QtWidgets import QLabel, QMenu, QMessageBox, QScrollArea, QToolButton
 
 from bluefish.actions import (
     ALL_ACTIONS,
@@ -33,20 +33,12 @@ from bluefish.actions import (
 from bluefish.app import Companion
 from bluefish.dialogue import MEMORY_MARK, MemoryMode
 from bluefish.emotion import Emotion
+from bluefish.knock import KNOWN, TAP, KnockCard
+from bluefish.postcards import Postcard
+from bluefish.postoffice import PostOffice
 from bluefish.sprite import CLIP_LIMIT, SCALES
+from bluefish.tides import EXTRAS, MAIL
 from bluefish.windows import Chat, Memories, Message, Preferences, theme
-
-
-@pytest.fixture(scope="session")
-def qt():
-    app = QApplication.instance() or QApplication([])
-    app.setQuitOnLastWindowClosed(False)
-    app.setStyleSheet(theme(False))
-    yield app
-    # QTest processes events without exec(), so the decoder's aboutToQuit
-    # handler otherwise runs too late, during interpreter teardown.
-    QTimer.singleShot(0, app.quit)
-    app.exec()
 
 
 @pytest.fixture
@@ -60,8 +52,8 @@ def fish(qt, tmp_path, monkeypatch):
     pet.chat.hide()
     pet.sprite.hide()
     pet.close()
-    for widget in (pet.chat, pet.sprite.bubble, pet.sprite):
-        widget.deleteLater()
+    for obj in (pet.chat, pet.sprite.bubble, pet.sprite, pet.jobs):
+        obj.deleteLater()
     qt.sendPostedEvents(None, QEvent.DeferredDelete)
     qt.processEvents()
 
@@ -85,6 +77,7 @@ def test_real_frames_double_click_open_chat_and_no_secret_in_ini(fish, tmp_path)
     dialog.show()
     assert dialog.key.echoMode() == dialog.key.EchoMode.Password
     dialog.reject()
+    dialog.deleteLater()
     fish.settings.sync()
     assert not any("key" in name.lower() for name in fish.settings.allKeys())
 
@@ -129,6 +122,7 @@ def test_message_tools_follow_keyboard_focus_without_reflow(qt):
         until(lambda: all(b.isHidden() for b in tools))
     finally:
         chat.close()
+        chat.deleteLater()
 
 
 @pytest.mark.parametrize("dark", [False, True])
@@ -255,6 +249,184 @@ def test_hover_needs_a_fresh_visit(fish, monkeypatch):
     now += 1
     sprite.sense_cursor(point)
     assert sprite.action == LOOK
+
+
+def post_menu(fish, menu):
+    fish.tides.add_menu(menu)
+    return menu.actions()[0].menu()
+
+
+def test_send_from_menu_and_discover_once_after_midnight(fish, monkeypatch):
+    monkeypatch.setattr("bluefish.app.desktop_busy", lambda: False)
+    sprite = fish.sprite
+    menu = QMenu()
+    post = post_menu(fish, menu)
+    post.actions()[0].trigger()
+    assert fish.tides.mail.pending == "moon" and not fish.recent_shows
+    assert PostOffice.loads(fish.settings.value(MAIL)) == fish.tides.mail
+    until(lambda: sprite.bubble.isVisible())
+    assert sprite.action == PLANE
+    fish.suspend(True, "session_lock")
+    fish.suspend(False, "session_unlock")
+    assert not sprite.mailing and not sprite.bubble.isVisible() and sprite.action == IDLE
+    assert fish.tides.mail.pending == "moon"
+    tomorrow = date.today() + timedelta(days=1)
+    monkeypatch.setattr("bluefish.tides.date", type("Clock", (), {"today": lambda: tomorrow}))
+    point = sprite.geometry().center()
+    sprite.sense_cursor(point)
+    sprite.hover_since -= 2
+    sprite.sense_cursor(point)
+    assert sprite.action == LOOK and sprite.envelope
+    assert PostOffice.loads(fish.settings.value(MAIL)).hinted
+    sprite.play(IDLE)
+    sprite.sense_cursor(point - QPoint(800, 0))
+    sprite.sense_cursor(point)
+    sprite.hover_since -= 2
+    sprite.sense_cursor(point)
+    assert not sprite.envelope and sprite.action == LOOK
+    assert not fish.conversation.session.messages and not fish.growth.state(datetime.now()).days
+
+
+def test_clearing_mail_requires_confirmation_and_keeps_other_stories(fish, monkeypatch):
+    fish.settings.setValue(KNOWN, True)
+    fish.settings.setValue(fish.sprite.dive.DRAWING, "partial")
+    fish.settings.setValue(EXTRAS, False)
+    letter = PostOffice(received=frozenset({"moon"})).send("sea", date.today())
+    assert fish.tides._save(letter)
+    replies = iter([QMessageBox.No, QMessageBox.Yes])
+    monkeypatch.setattr(QMessageBox, "question", lambda *args: next(replies))
+    fish.tides.clear()
+    assert PostOffice.loads(fish.settings.value(MAIL)) == letter
+    fish.tides.clear()
+    assert not fish.settings.contains(MAIL) and fish.tides.mail == PostOffice()
+    assert fish.settings.value(KNOWN, False, bool) and fish.sprite.dive.saved == "partial"
+    assert not fish.settings.value(EXTRAS, True, bool)
+
+
+def test_failed_post_can_be_retried_after_storage_is_repaired(fish, tmp_path, monkeypatch):
+    blocked = tmp_path / "unavailable"
+    blocked.touch()  # A file where QSettings needs to create its directory.
+    path = blocked / "settings.ini"
+    fish.tides.settings = QSettings(str(path), QSettings.IniFormat)
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args[-1]))
+    fish.tides.send("moon")
+    assert warnings and not fish.tides.mail.pending and not fish.tides.settings.contains(MAIL)
+    blocked.rename(tmp_path / "previous-file")
+    fish.tides.send("sea")
+    assert fish.tides.mail.pending == "sea"
+    assert path.is_file()
+    assert PostOffice.loads(QSettings(str(path), QSettings.IniFormat).value(MAIL)) == fish.tides.mail
+
+
+def test_read_postcard_then_revisit_without_touching_normal_shows(fish, monkeypatch):
+    from bluefish.actions import MOON
+
+    monkeypatch.setattr("bluefish.app.desktop_busy", lambda: False)
+    pending = PostOffice().send("moon", date.today() - timedelta(days=2))
+    fish.tides._save(pending)
+    menu = QMenu()
+    opened = []
+
+    class Letter(Postcard):
+        def __init__(self, *args):
+            super().__init__(*args)
+            self.setAttribute(Qt.WA_DontShowOnScreen)
+            opened.append(self.route)
+            QTimer.singleShot(0, self, self.request_show)
+
+    monkeypatch.setattr("bluefish.tides.Postcard", Letter)
+    receive = post_menu(fish, menu).actions()[0]
+    receive.trigger()
+    receive.trigger()  # stale menu
+    until(lambda: bool(fish.recent_shows))
+    assert opened == ["moon"]
+    assert fish.tides.received == {"moon"}
+    sprite = fish.sprite
+    assert sprite.action == MOON and sprite.keepsake == "moon"
+    assert fish.recent_shows == [MOON]
+    sprite.play(MOON)
+    assert not sprite.keepsake
+    fish.settings.setValue(EXTRAS, False)
+    fish.play_show(MOON)
+    assert not sprite.keepsake
+
+
+def test_knock_needs_two_visits_and_yields_to_normal_input(fish, monkeypatch):
+    monkeypatch.setattr("bluefish.app.desktop_busy", lambda: False)
+    sprite = fish.sprite
+    point = sprite.geometry().center()
+    outside = point + QPoint(900, 0)
+    monkeypatch.setattr("bluefish.knock.QCursor.pos", lambda: point)
+    fish.tides.knock()
+    assert sprite.action == TAP and fish.block_care()
+    for i in (0, 1):
+        sprite.next_action()
+        sprite.knock.sense(point)
+        assert sprite.knock.visits == i
+        sprite.knock.sense(outside)
+        sprite.knock.sense(point)
+    assert fish.settings.value(KNOWN, False, bool) and sprite.bubble.isVisible()
+    QTest.mouseClick(sprite, Qt.LeftButton)
+    assert not sprite.knock.active and sprite.click.isActive()
+    sprite.cancel_interaction()
+    fish.tides.knock()
+    sprite.next_action()
+    sprite.sleep(True)
+    assert not sprite.knock.active and not sprite.knock.timer.isActive()
+    assert not fish.recent_shows and not fish.conversation.session.messages
+
+
+def test_knock_by_keyboard_from_passthrough(fish, monkeypatch):
+    fish.sprite.set_passthrough(True)
+
+    def play(card):
+        card.setAttribute(Qt.WA_DontShowOnScreen)
+        card.show()
+        for i in (1, 2):
+            QTest.keyClick(card.water, Qt.Key_Space)
+            assert card.water.visits == i
+        card.accept()
+
+    monkeypatch.setattr(KnockCard, "exec", play)
+    fish.tides.knock()
+    assert fish.settings.value(KNOWN, False, bool)
+    assert fish.sprite.passthrough and not fish.sprite.knock.active
+
+
+def test_diving_pauses_only_its_own_clock_across_both_suspensions(fish, monkeypatch):
+    now = 100
+    monkeypatch.setattr("bluefish.diving.monotonic", lambda: now)
+    monkeypatch.setattr("bluefish.app.desktop_busy", lambda: False)
+    sprite = fish.sprite
+    fish.play_show(PLANE)
+    sprite.dive.start(15)
+    assert sprite.action == PLANE and sprite.calm and fish.block_care()
+    assert not sprite.focused and not fish.settings.value("focus", False, bool)
+    fish.suspend(True, "session_lock")
+    fish.suspend(True, "power_suspend")
+    now += 1200
+    fish.suspend(False, "power_resume")
+    now += 1200
+    fish.suspend(False, "session_unlock")
+    assert not sprite.dive.ready
+    fish.set_focus(True)
+    fish.set_quiet(True)
+    now += 905
+    assert sprite.dive.ready and sprite.dive.finish() == "complete"
+    assert sprite.focused and fish.quiet and not sprite.bubble.isVisible()
+
+
+def test_silent_post_does_not_take_a_milestone_or_interrupt_a_show(fish, monkeypatch):
+    monkeypatch.setattr("bluefish.app.desktop_busy", lambda: False)
+    sprite = fish.sprite
+    sprite.react("第七天", Emotion.HAPPY, milestone=7)
+    fish.tides.send("sea")
+    QTest.qWait(20)
+    assert sprite.milestone == 7 and fish.tides.mail.pending == "sea"
+    sprite.expire_bubble()
+    assert sprite.action == PLANE and not sprite.mailing
+    assert not fish.recent_shows and not fish.conversation.session.messages
 
 
 def test_snack_protest_reassure_and_secret(fish):
@@ -847,6 +1019,7 @@ def test_auto_memory_setting_save_and_undo(fish, monkeypatch):
     reopened = Preferences(fish.settings, True)
     assert reopened.memory_modes[MemoryMode.AUTO].isChecked()
     reopened.reject()
+    reopened.deleteLater()
     fish.chat.draft.setPlainText("我喜欢火锅")
     fish.send()
     until(lambda: not fish.busy)
@@ -1164,7 +1337,6 @@ def test_pat_cannot_steal_a_reply_or_restart_speech(fish, monkeypatch):
 
 def test_sleep_hide_and_suspend_cancel_pending_gestures(fish):
     sprite = fish.sprite
-    sprite.idle_preference = IDLE
     QTest.mouseClick(sprite, Qt.LeftButton)
     sprite.sleep(True)
     assert not sprite.click.isActive()
@@ -1184,6 +1356,8 @@ def test_sleep_hide_and_suspend_cancel_pending_gestures(fish):
     fish.suspend(False, "power_resume")
     QTest.qWait(sprite.click.interval() + 80)
     assert sprite.action == IDLE
+    # Resume refreshes energy from the local clock. Use the daytime greeting here.
+    sprite.idle_preference = IDLE
     QTest.mouseClick(sprite, Qt.LeftButton, pos=QPoint(180, 80))
     until(lambda: sprite.action == WAVE)
 

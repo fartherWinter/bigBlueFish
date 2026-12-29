@@ -11,7 +11,7 @@ from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath
 
 from .actions import CLICKS, DIVE, IDLE, MOON, PLANE, SLEEP, SPIN, STAR
 from .festivals import FESTIVAL_SCENES
-from .painting import DANCE, arc, ease, hold, outline, pose, shade, sparkle
+from .painting import DANCE, arc, cradle_transform, ease, heart, hold, outline, pose, shade, sparkle
 from .paths import FISH
 
 FRAMES = 168
@@ -181,11 +181,8 @@ def shooting_star(p, sources, t):
 
 
 def cradle(p, sources, t):
-    lift = ease(t, 14, 54) - ease(t, 113, 154)
-    swing = tau * (t - 54) / 76
     p.save()
-    p.translate(320 + 34 * lift * sin(swing), 330 - (64 + 9 * cos(2 * swing)) * lift)
-    p.rotate(7 * lift * sin(swing))
+    lift, swing = cradle_transform(p, t)
     if lift:
         p.save()
         p.scale(lift ** 0.5, lift)
@@ -219,19 +216,6 @@ def cradle(p, sources, t):
         a = i * 0.79
         sparkle(p, 320 + (146 + 43 * sin(a)) * (-1 if i % 2 else 1),
                 58 + i * 16 + 11 * cos(swing + a), lift * (10 + 7 * sin(2 * swing + a)), "#ffb44f")
-
-
-def heart(p, x, y, size):
-    p.save()
-    p.translate(x, y)
-    p.scale(size, size)
-    shape = QPainterPath()
-    shape.moveTo(0, 12)
-    shape.cubicTo(-26, -6, -7, -17, 0, -7)
-    shape.cubicTo(7, -17, 26, -6, 0, 12)
-    p.fillPath(shape, QColor("#f16183"))
-    p.strokePath(shape, outline("#fff0eb", 2))
-    p.restore()
 
 
 def paper_plane(p, sources, t):

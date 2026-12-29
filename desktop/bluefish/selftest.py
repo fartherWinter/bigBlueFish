@@ -3,6 +3,7 @@
 import json
 import tempfile
 import wave
+from datetime import date, timedelta
 from pathlib import Path
 
 import edge_tts
@@ -13,7 +14,29 @@ from PySide6.QtGui import QImage
 from .actions import ALL_ACTIONS
 from .app import Companion
 from .paths import FISH, MODEL
+from .postoffice import PostOffice
+from .theater import Theater
 from .windows import Preferences
+
+
+def verify_stories(fish):
+    today = date.today()
+    mail = PostOffice().send("moon", today - timedelta(days=1)).receive("moon", today)
+    if not fish.tides._save(mail, silent=True) or "moon" not in fish.tides.received:
+        return False
+    play = Theater(fish.tides.received, True, "partial", fish.sprite)
+    play.setAttribute(Qt.WA_DontShowOnScreen)
+    play.show()
+    try:
+        play.next_button.click()
+        play.knock.click()
+        play.knock.click()
+        stage = play.stage
+        stage.motion.setCurrentTime(stage.motion.duration())
+        return stage.step == 2 and not stage.pet.isNull() and not stage.grab().isNull()
+    finally:
+        play.close()
+        play.deleteLater()
 
 
 def verify(app):
@@ -47,6 +70,8 @@ def verify(app):
         fish.sprite.setAttribute(Qt.WA_DontShowOnScreen)
         fish.sprite.bubble.setAttribute(Qt.WA_DontShowOnScreen)
         fish.sprite.show()
+        if not verify_stories(fish):
+            return 8
         fish.sprite.say("嘿嘿，你好呀～今天过得怎么样呀？")
         bubble = fish.sprite.bubble.grab().toImage()
         if bubble.isNull() or bubble.pixelColor(0, 0).alpha() or not bubble.pixelColor(
