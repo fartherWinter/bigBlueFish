@@ -1,4 +1,5 @@
 from datetime import date
+from itertools import permutations
 
 import pytest
 from PySide6.QtCore import QAbstractAnimation, QSettings, QSize, Qt, QTimeLine
@@ -117,6 +118,63 @@ def finish(play):
         play.next_button.click()
         assert not play.keep.isVisible()
         play.pool.motion.setCurrentTime(play.pool.motion.duration())
+
+
+def test_starbook_guide_finds_the_last_missing_order_without_auto_saving(fish, qt):
+    missing = (4, 1, 2)
+    cards = tuple(StarCard(r, FISH.day, False) for r in permutations(range(5), 3) if r != missing)
+    assert fish.tides.album.save(cards)
+    play = fishing(fish)
+    play.resize(play.minimumSizeHint())
+    qt.processEvents()
+    original = play.pool.geometry()
+    play.fill_trails()
+    available = [a for a in play.hunt.menu().actions() if a.isEnabled()]
+    assert len(available) == 1 and available[0].text() == "贝壳座 · 还有 1 张"
+    available[0].trigger()
+    for name in ("浪花星", "蜜糖星", "薄荷星"):
+        assert name in play.next_button.text() and name in play.line.text()
+        assert not play.pool.grab().isNull()
+        QTest.keyClick(play.pool, Qt.Key_Return)
+        play.pool.motion.setCurrentTime(play.pool.motion.duration())
+        qt.processEvents()
+        assert original == play.pool.geometry()
+    assert "贝壳座" in play.to_chat.story and fish.tides.album.cards == cards
+    play.keep.click()
+    assert fish.tides.album.cards[0].route == missing
+    play.next_button.click()
+    play.fill_trails()
+    assert not any(a.isEnabled() for a in play.hunt.menu().actions())
+    assert not fish.chat.draft.toPlainText()
+    play.close()
+
+
+@pytest.mark.parametrize("exit_by", ["button", "another_star", "switch"])
+def test_starbook_guide_is_optional_and_local_to_one_run(fish, exit_by):
+    play = fishing(fish)
+    play.fill_trails()
+    play.trails.actions()[0].trigger()
+    pool = play.pool
+    assert pool.guide and pool.selected == pool.guide[0]
+    play.next_button.click()
+    pool.motion.setCurrentTime(pool.motion.duration())
+    first = pool.caught[0]
+    if exit_by == "button":
+        play.hunt.click()
+        assert pool.caught == [first]
+    elif exit_by == "another_star":
+        QTest.keyClick(pool, Qt.Key_Left)
+        second = pool.selected
+        QTest.keyClick(pool, Qt.Key_Return)
+        pool.motion.setCurrentTime(pool.motion.duration())
+        assert pool.caught == [first, second]
+    else:
+        play.bonus.click()
+        assert not play.hunt.isVisible()
+        play.bonus.click()
+        assert not pool.caught
+    assert not pool.guide and not fish.settings.contains(STARBOOK)
+    play.close()
 
 
 def test_starbook_only_saves_on_request_and_keeps_other_orders_of_the_same_shape(fish, qt):

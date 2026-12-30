@@ -255,7 +255,7 @@ class StarScene(QWidget):
     def scale(self):
         return min(self.width() / 640, self.height() / 360)
 
-    def draw(self, seconds, t):
+    def draw(self, seconds, t, hint=None):
         with QPainter(self) as p:
             p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
             p.translate(self.width() / 2, self.height() / 2)
@@ -264,6 +264,16 @@ class StarScene(QWidget):
             p.setClipRect(QRectF(0, 0, 640, 360))
             _water(p, seconds / 12)
             self.paint_stars(p, t, seconds / 12)
+            if hint is not None:
+                x, y = POINTS[hint].toTuple()
+                y -= 48 + 4 * sin(seconds * pi * 2)
+                glow(p, x, y, 27, "#ca33fdd3")
+                for dy in (0, -10):
+                    arrow = QPainterPath(QPointF(x - 10, y + dy - 6))
+                    arrow.lineTo(x, y + dy)
+                    arrow.lineTo(x + 10, y + dy - 6)
+                    p.strokePath(arrow, outline("#134a73", 6))
+                    p.strokePath(arrow, outline("#a2ffe7", 3.5))
             pos = _rest(self.caught[-1], self.complete) if self.caught else QPointF(320, 268)
             facing = 1 if pos.x() < 320 else -1
             if self.busy:
@@ -349,8 +359,16 @@ class StarPool(StarScene):
     def reset(self):
         self.motion.stop()
         self.caught = []
+        self.guide = ()
         self.selected = 1
         self.busy = False
+        self.notify()
+
+    def guide_to(self, route):
+        self.guide = route
+        if route:
+            self.selected = route[len(self.caught)]
+        self.setFocus()
         self.notify()
 
     @property
@@ -369,6 +387,9 @@ class StarPool(StarScene):
             }[constellation(self.caught)]
         if self.busy:
             return f"小鲸鱼朝{NAMES[self.selected]}游过去了……"
+        if self.guide:
+            target = NAMES[self.guide[len(self.caught)]]
+            return f"寻找{constellation(self.guide)}：下一颗是{target}。选别的星就自由捞。"
         if self.caught:
             names = "、".join(NAMES[i] for i in self.caught)
             return f"捞到了{names}。再选一颗吧！"
@@ -397,6 +418,8 @@ class StarPool(StarScene):
         if self.complete:
             self.reset()
             return
+        if self.guide and self.selected != self.guide[len(self.caught)]:
+            self.guide = ()
         self.busy = True
         self.unsetCursor()
         self.motion.setDuration(CHASE_MS[len(self.caught)])
@@ -407,7 +430,10 @@ class StarPool(StarScene):
         self.caught.append(self.selected)
         self.busy = False
         if self.complete:
+            self.guide = ()
             self.notify()
+        elif self.guide:
+            self.guide_to(self.guide)
         else:
             self.move_selection(1)
 
@@ -459,4 +485,5 @@ class StarPool(StarScene):
     def paintEvent(self, event):
         seconds = self.drift.currentTime() / 1000
         t = self.motion.currentTime() / 1000 if self.busy else 0
-        self.draw(seconds, t)
+        hint = self.guide[len(self.caught)] if self.guide and not self.busy else None
+        self.draw(seconds, t, hint)

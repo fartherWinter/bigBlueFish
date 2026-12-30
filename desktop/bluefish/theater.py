@@ -1,7 +1,9 @@
 """Two three-beat plays and a star fishing interlude, open to first-time visitors."""
 
 from datetime import date
+from functools import partial
 from math import pi, sin
+from random import choice
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QVariantAnimation, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPixmap
@@ -9,6 +11,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QHBoxLayout,
     QLabel,
+    QMenu,
     QPushButton,
     QStackedLayout,
     QVBoxLayout,
@@ -412,12 +415,18 @@ class Theater(QDialog):
         panel.setSpacing(3)
         layout.addLayout(panel)
         title = QHBoxLayout()
+        title.setSpacing(2)
         self.act = QLabel(objectName="act")
         title.addWidget(self.act)
         title.addStretch()
         self.switch = QPushButton(objectName="quiet")
         self.switch.clicked.connect(lambda: self.change_act(not self.stage.second))
         title.addWidget(self.switch)
+        self.hunt = QPushButton(objectName="quiet")
+        self.trails = QMenu(self.hunt)
+        self.trails.aboutToShow.connect(self.fill_trails)
+        self.hunt.clicked.connect(lambda: self.pool.guide_to(()))
+        title.addWidget(self.hunt)
         self.keep = QPushButton(objectName="quiet")
         self.keep.clicked.connect(self.keep_card)
         title.addWidget(self.keep)
@@ -449,7 +458,8 @@ class Theater(QDialog):
         panel.addLayout(actions)
         for button in self.findChildren(QPushButton):
             button.setCursor(Qt.PointingHandCursor)
-        self.setTabOrder(self.switch, self.keep)
+        self.setTabOrder(self.switch, self.hunt)
+        self.setTabOrder(self.hunt, self.keep)
         self.setTabOrder(self.keep, self.bonus)
         self.setTabOrder(self.bonus, close)
         self.setTabOrder(close, self.knock)
@@ -480,13 +490,27 @@ class Theater(QDialog):
         self.pool.reset()
         self.pool.setFocus()
 
+    def fill_trails(self):
+        self.trails.clear()
+        for name, routes in self.album.missing().items():
+            if routes:
+                label = f"{name} · 还有 {len(routes)} 张"
+                self.trails.addAction(label, partial(self.pool.guide_to, choice(routes)))
+            else:
+                self.trails.addAction(f"{name} · 已集齐").setEnabled(False)
+
     def star_cue(self):
         pool = self.pool
-        self.act.setText(f"番外 · 小鲸鱼捞星星   {len(pool.caught)} / 3")
+        self.act.setText(f"小鲸鱼捞星星   {len(pool.caught)} / 3")
         self.line.setText(pool.line)
         self.next_button.setText(pool.action)
         self.next_button.setEnabled(not pool.busy)
         self.to_chat.setVisible(pool.complete)
+        can_guide = self.album is not None and self.album.cards is not None
+        self.hunt.setVisible(can_guide and not pool.busy and (not pool.caught or bool(pool.guide)))
+        if self.hunt.isVisibleTo(self):
+            self.hunt.setMenu(None if pool.guide else self.trails)
+            self.hunt.setText("自由捞星" if pool.guide else "寻星引路")
         self.keep.setVisible(pool.complete and self.album is not None)
         if pool.complete:
             self.to_chat.set_story(pool.recap)
@@ -515,6 +539,7 @@ class Theater(QDialog):
 
     def change_act(self, second):
         self.scenes.setCurrentWidget(self.stage)
+        self.hunt.hide()
         self.keep.hide()
         self.next_button.setEnabled(True)
         self.switch.show()

@@ -3,6 +3,7 @@
 import json
 from dataclasses import dataclass
 from datetime import date
+from itertools import permutations
 from pathlib import Path
 
 from PySide6.QtCore import QIODevice, QSaveFile, QStandardPaths, Qt
@@ -21,7 +22,7 @@ from PySide6.QtWidgets import (
 from .starindex import StarIndex
 from .starprint import paint_card
 from .starreplay import StarReplay
-from .stars import NAMES, constellation, star_recap
+from .stars import FIGURES, NAMES, constellation, star_recap
 from .story_chat import StoryButton
 from .whale import drift_clock
 
@@ -82,6 +83,14 @@ class StarAlbum:
 
     def find(self, route):
         return next((card for card in self.cards if card.route == route), None)
+
+    def missing(self):
+        saved = {card.route for card in self.cards}
+        routes = {name: [] for name in FIGURES}
+        for route in permutations(range(len(NAMES)), 3):
+            if route not in saved:
+                routes[constellation(route)].append(route)
+        return routes
 
     def save(self, cards):
         rows = [(card.route, card.day.isoformat(), card.hat) for card in cards]
