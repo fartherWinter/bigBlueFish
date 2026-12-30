@@ -9,7 +9,7 @@ from .diving import paint_fish
 from .harbor import basin, bubble, glint, glow, harbor, ripples, splash
 from .lantern import NAMES, paint_lantern
 from .painting import ease, heart, outline, shade, star
-from .postcards import paint_whale
+from .whale import swim
 
 LIGHT = QRectF(137, 49, 108, 133)
 TRAIL = QRectF(169, 254, 247, 86)
@@ -124,7 +124,15 @@ def _pier(p, stage, light, home):
     stage.paint_pet(p, 80, 265, .6)
 
 
-def _whale(p, stage, rise, home):
+def _tail_beat(t):
+    # Lift to gather, drive down, then catch up with the head after the dive.
+    return (.95 * ease(t, 0, .084) - 1.92 * ease(t, .084, .19)
+            + 1.84 * ease(t, .21, .43) - 1.81 * ease(t, .46, .585)
+            + 1.62 * ease(t, .585, .69) - .91 * ease(t, .69, .8))
+
+
+def _whale(p, stage, rise, run):
+    home = ease(run, .1, .76)
     drift = ease(home, .03, .66)
     if drift < 1:
         p.save()
@@ -134,35 +142,81 @@ def _whale(p, stage, rise, home):
         p.restore()
     if not rise:
         return
-    x = 449 - 166 * home
-    y = 248 - 82 * rise - 12 * sin(pi * rise) + 76 * home - 48 * sin(2 * pi * home)
+    gather = ease(run, 0, .084) - ease(run, .084, .2)
+    lift = ease(run, .08, .30)
+    dive = ease(run, .30, .56)
+    recover = ease(run, .56, .69)
+    settle = ease(run, .69, .82)
+    x = 449 + 7 * gather - 166 * home
+    y = (248 - 75 * rise - 21 * sin(pi * rise) + 15 * gather
+         - 73 * lift + 185 * dive - 58 * recover + 11 * settle)
+    pitch = (-8 * gather + 24 * ease(run, .073, .19) - 49 * ease(run, .2, .46)
+             + 39 * ease(run, .47, .635) - 14 * ease(run, .64, .8))
+    size = .57 + .25 * home
+    stroke = ease(run, 0, .064) - ease(run, .68, .83)
+    blink = max(1 - ease(rise, .42, .72),
+                ease(run, .036, .065) - ease(run, .095, .139),
+                ease(run, .415, .45) - ease(run, .56, .62))
+    joy = (sin(pi * rise) + ease(run, .13, .23) - ease(run, .34, .43)
+           + ease(run, .59, .68) - ease(run, .81, .97))
+
+    def swimmer():
+        p.save()
+        p.translate(x, y)
+        p.rotate(pitch)
+        p.scale(size * (1 + .08 * gather), size * (1 - .13 * gather))
+        swim(p, stage.whale_seconds, stroke=stroke + 1 - rise,
+             curl=_tail_beat(run) - (1 - rise), flick=_tail_beat(run - .036) - (1 - rise),
+             paddle=-_tail_beat(run + .045), blink=blink, joy=joy)
+        p.restore()
+
     p.save()
-    if home < .12:
-        p.setClipRect(QRectF(300, 20, 300, 182), Qt.IntersectClip)
-    if home > .42:
+    if run < .24:
+        p.setClipRect(QRectF(300, 0, 300, 202), Qt.IntersectClip)
+    if run > .37:
+        p.save()
+        p.setOpacity(ease(run, .37, .46))
         glow(p, x, 283, 130, "#b4192550", 22)
         ripples(p, x, 275, 115, "#ade5fffa")
-        surface = QPainterPath(QPointF(150, 20))
-        surface.lineTo(600, 20)
+        p.restore()
+        surface = QPainterPath(QPointF(150, 0))
+        surface.lineTo(600, 0)
         surface.lineTo(600, 274)
         for i in range(9):
-            surface.quadTo(575 - 50 * i, 266 if i % 2 else 282, 550 - 50 * i, 274)
+            crest = sin(2 * pi * stage.whale_seconds / 3 + i * 2.3)
+            surface.quadTo(575 - 50 * i, 274 + 6 * crest, 550 - 50 * i, 274)
+        surface.closeSubpath()
+        p.save()
+        depth = QPainterPath()
+        depth.addRect(QRectF(150, 250, 450, 110))
+        p.setClipPath(depth.subtracted(surface), Qt.IntersectClip)
+        p.setOpacity(.34)
+        swimmer()
+        p.restore()
         p.setClipPath(surface, Qt.IntersectClip)
-    p.translate(x, y)
-    p.rotate(13 * sin(2 * pi * home) - 4 * sin(pi * rise))
-    size = .57 + .25 * home
-    p.scale(size, size)
-    paint_whale(p, hat=False)
-    if stage.used_knock:
-        for dx, dy in ((-56, -101), (-22, -126)):
-            bubble(p, dx, dy, 14)
-            glint(p, dx, dy, 9)
+    swimmer()
     p.restore()
-    if home > .48:
+    if run > .42:
+        p.save()
+        p.setOpacity(ease(run, .42, .49))
         glow(p, x - 12, 274, 95, "#a678dcff", 9)
-        ripples(p, x - 8, 273, 98)
+        p.setClipRect(QRectF(150, 272, 450, 32), Qt.IntersectClip)
+        ripples(p, x - 8, 273, 98 + 6 * sin(2 * pi * stage.whale_seconds / 3))
+        p.restore()
     splash(p, 453, 204, rise)
-    splash(p, 320, 280, ease(home, .39, .96))
+    splash(p, 453, 204, ease(run, .11, .32), .83)
+    splash(p, 309, 275, ease(run, .44, .665), 1.1)
+    splash(p, 387, 275, ease(run, .535, .7), .51)
+    if stage.used_knock:
+        p.save()
+        p.setOpacity(rise * (1 - ease(run, .035, .14) + ease(run, .61, .79)))
+        for i in range(2):
+            wave = 2 * pi * stage.whale_seconds / 3 + i
+            bx = x + size * (-56 + 34 * i + 7 * sin(wave))
+            by = y - size * (101 + 25 * i + 9 * sin(wave + .8)) - 70 * gather
+            bubble(p, bx, by, 14 * size)
+            glint(p, bx, by, 9 * size)
+        p.restore()
 
 
 def _constellation(p, t):
@@ -263,12 +317,14 @@ def _tail(p, t):
     p.restore()
 
 
-def _guide(p, kind, travel, end):
+def _guide(p, kind, run):
+    travel = ease(run, 0, .68)
+    end = ease(run, .54, 1)
     course = QPainterPath(QPointF(371, 276))
     course.cubicTo(335, 332, 250, 288, 210, 312)
-    if end < 1:
+    if run < .48:
         p.save()
-        p.setOpacity(1 - end)
+        p.setOpacity(1 - ease(run, .38, .48))
         p.strokePath(course, outline("#98ffe3a2", 1))
         for i in range(15):
             point = course.pointAtPercent(i / 14)
@@ -309,6 +365,6 @@ def paint_fog(p, stage):
     p.drawImage(0, 0, harbor())
     _mist(p, .24 * light + .76 * home)
     _pier(p, stage, light, home)
-    _whale(p, stage, rise, home)
+    _whale(p, stage, rise, run)
     if stage.step >= 2:
-        _guide(p, stage.lamp, ease(run, 0, .68), ease(run, .54, 1))
+        _guide(p, stage.lamp, run)

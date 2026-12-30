@@ -4,7 +4,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage, QPainter
 from PySide6.QtTest import QTest
 
-from bluefish.postcards import Postcard, paint_keepsake
+from bluefish.postcards import Postcard, paint_keepsake, paint_whale
 
 
 @pytest.fixture
@@ -49,6 +49,27 @@ def test_first_card_and_show_request_respect_dialog_lifetime(cards):
     card.play_requested.connect(lambda: visible_at_request.append(card.isVisible()))
     card.play.click()
     assert visible_at_request == [False]
+
+
+def test_whale_can_sweep_its_tail_and_paddle_without_shifting_its_face():
+    def render(**pose):
+        image = QImage(320, 230, QImage.Format_RGBA8888)
+        image.fill(Qt.transparent)
+        with QPainter(image) as p:
+            p.setRenderHint(QPainter.Antialiasing)
+            p.translate(130, 130)
+            paint_whale(p, hat=False, **pose)
+        return Image.frombytes("RGBA", (320, 230), bytes(image.constBits()))
+
+    up = render(curl=1, flick=1)
+    down = render(curl=-1, flick=-1)
+    flipper = render(curl=-1, flick=-1, paddle=1)
+    for frame in (up, down, flipper):
+        assert frame.crop((39, 120, 110, 149)).tobytes() == up.crop((39, 120, 110, 149)).tobytes()
+    tail = (215, 0, 320, 190)
+    assert up.crop(tail).getbbox()[1] + 35 < down.crop(tail).getbbox()[1]
+    assert flipper.crop(tail).tobytes() == down.crop(tail).tobytes()
+    assert flipper.crop((124, 146, 192, 189)).tobytes() != down.crop((124, 146, 192, 189)).tobytes()
 
 
 @pytest.mark.parametrize("route, frame", [("moon", 73), ("sea", 147)])

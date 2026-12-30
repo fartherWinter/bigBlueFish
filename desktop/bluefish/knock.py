@@ -5,16 +5,16 @@ from PySide6.QtGui import QColor, QCursor, QPainter
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 
 from .actions import IDLE, LOOK
-from .painting import outline, shade
-from .postcards import paint_whale
+from .painting import ease, outline, shade
 from .story_chat import StoryButton
+from .whale import drift_clock, swim
 
 TAP = "原地敲击桌面互动"
 KNOWN = "stories/knock/met"
 HELLO = "嘘，小声一点。下面是它的天花板。"
 
 
-def _reply(p, visits, hat):
+def _reply(p, visits, hat, seconds):
     """Draw the same two little bubbles, answer and visitor on both surfaces."""
     p.save()
     p.setRenderHint(QPainter.Antialiasing)
@@ -22,9 +22,14 @@ def _reply(p, visits, hat):
     p.setBrush(QColor(177, 235, 255, 200))
     p.drawEllipse(QPointF(0, 4), 87, 11)
     if visits == 2:
-        p.translate(-12, -39)
+        t = seconds % 12
+        nod = ease(t, 0, .23) - ease(t, .23, .56)
+        hello = ease(t, .23, .56) - ease(t, .68, 1.07)
+        p.translate(-12, -39 + 6 * nod)
         p.scale(.64, .64)
-        paint_whale(p, hat=hat)
+        p.rotate(-6 * nod)
+        swim(p, seconds, hat=hat, stroke=nod + hello, curl=.8 * nod - .55 * hello,
+             flick=nod, paddle=hello, blink=nod, joy=hello)
     else:
         bubbles = ((-25, -36, 16), (15, -70, 11)) if not visits else ((0, -59, 40),)
         for x, y, r in bubbles:
@@ -99,7 +104,8 @@ class Knock:
     def paint(self, painter):
         painter.save()
         painter.translate(495, 311)
-        _reply(painter, self.visits, self.hat)
+        elapsed = self.timer.interval() - self.timer.remainingTime()
+        _reply(painter, self.visits, self.hat, elapsed / 1000)
         painter.restore()
 
 
@@ -108,16 +114,26 @@ class Water(QPushButton):
         super().__init__()
         self.hat = hat
         self.visits = 0
+        self.drift = drift_clock(self)
         self.setMinimumSize(292, 172)
         self.setAccessibleName("轻敲水面")
         self.setDefault(True)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self.visits == 2:
+            self.drift.start()
+
+    def hideEvent(self, event):
+        self.drift.stop()
+        super().hideEvent(event)
 
     def paintEvent(self, event):
         super().paintEvent(event)
         with QPainter(self) as p:
             p.translate(self.width() / 2, self.height() - 33 + (3 if self.isDown() else 0))
             p.scale(1.16, 1.16)
-            _reply(p, self.visits, self.hat)
+            _reply(p, self.visits, self.hat, self.drift.currentTime() / 1000)
 
 
 class KnockCard(QDialog):
@@ -150,8 +166,11 @@ class KnockCard(QDialog):
         self.water.visits = self.water.visits % 2 + 1
         self.to_chat.setVisible(self.water.visits == 2)
         if self.water.visits == 2:
+            if self.water.isVisible():
+                self.water.drift.start()
             self.settings.setValue(KNOWN, True)
             self.label.setText(HELLO)
         else:
+            self.water.drift.stop()
             self.label.setText("咚！它回了一声。再敲一下？")
         self.water.update()

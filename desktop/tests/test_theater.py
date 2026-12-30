@@ -1,5 +1,5 @@
 import pytest
-from PySide6.QtCore import QAbstractAnimation, QEvent, QPoint, Qt
+from PySide6.QtCore import QAbstractAnimation, QEvent, QPoint, QRect, Qt, QTimeLine
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QDialog
@@ -175,6 +175,41 @@ def test_each_finale_changes_the_bay_beyond_the_lamp_and_guide(show):
         bay = image.copy(image.width() // 2, 0, image.width() // 2, image.height())
         assert not bay.isNull() and bay not in bays
         bays.append(bay)
+
+
+@pytest.mark.parametrize("second", [False, True])
+def test_whale_keeps_swimming_without_replaying_cues(show, second):
+    dialog = show(("sea",), True, second=second)
+    stage = dialog.stage
+    stage.setFixedSize(640, 360)
+    dialog.next_button.click()
+    dialog.knock.click()
+    dialog.knock.click()
+    for step in (2, 3):
+        assert stage.drift.state() == QTimeLine.NotRunning
+        stage.motion.setCurrentTime(stage.motion.duration())
+        assert stage.drift.state() == QTimeLine.Running
+        area = QRect(184, 152, 248, 144) if second and step == 3 else QRect(370, 93, 188, 110)
+        still = stage.grab(area).toImage()
+        line, story = dialog.line.text(), dialog.recap
+        stage.drift.setCurrentTime(700)
+        assert stage.grab(area).toImage() != still
+        assert stage.step == step and stage.motion.currentValue() == 1
+        assert dialog.line.text() == line and dialog.recap == story
+        assert dialog.to_chat.isVisible() == (step == 3)
+        if step == 2:
+            waiting = stage.grab(area).toImage()
+            dialog.next_button.click()
+            assert stage.grab(area).toImage() == waiting
+    dialog.next_button.click()
+    assert stage.drift.state() == QTimeLine.NotRunning and not stage.used_knock
+    for leave in (dialog.switch.click, dialog.close):
+        dialog.next_button.click()
+        dialog.next_button.click()
+        stage.motion.setCurrentTime(stage.motion.duration())
+        assert stage.drift.state() == QTimeLine.Running
+        leave()
+        assert stage.drift.state() == QTimeLine.NotRunning
 
 
 @pytest.mark.parametrize("lamp,guide", [

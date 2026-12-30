@@ -218,15 +218,32 @@ def basin(p, rise):
     p.restore()
 
 
-def splash(p, x, y, phase):
-    height = sin(pi * phase)
-    if height < .01:
+def splash(p, x, y, phase, size=1.):
+    if not 0 < phase < 1:
         return
     p.save()
-    p.setOpacity(height)
-    ripples(p, x, y, 60 + phase * 72, "#dddcffff")
-    for i in range(12):
-        dx = (45 + i * 2 + 41 * phase) * (-1 if i % 2 else 1)
-        dy = height * (13 + i * 23 % 40)
-        bubble(p, x + dx, y - dy, 1 + i % 4)
+    p.translate(x, y)
+    p.scale(size, size)
+    p.setOpacity(sin(pi * phase) ** .65)
+    ripples(p, 0, 0, 51 + phase * 80, "#bbe3ffff")
+    for side in (-1, 1):
+        p.save()
+        p.scale(side, 1)
+        p.translate(41 + phase * 32, 0)
+        height = (32 + 6 * side) * sin(pi * phase) * (1 - phase)
+        foam = QPainterPath(QPointF(-20, 2))
+        foam.quadTo(2, 0, 15, -height)
+        foam.cubicTo(24, -height * 1.23, 12, -height * .25, 23, -height * .52)
+        foam.quadTo(33, -height * .72, 27, -height * .22)
+        foam.quadTo(35, 1, 42, 2)
+        p.fillPath(foam, shade(-height, 3, "#e5ffffff", "#336beaff"))
+        p.strokePath(foam, outline("#cbccfcff", 1.3))
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#ddf4ffff"))
+        for i, (dx, h, r) in enumerate(((8, 37, 2), (23, 52, 3), (39, 25, 2.4),
+                                         (47, 34, 1.6), (58, 11, 1.5))):
+            t = min(1, phase * (1.1 + .15 * sin(i + side)))
+            dy = (h + 9 * sin(3 * i + side)) * 4 * t * (1 - t)
+            p.drawEllipse(QPointF(10 + dx * t, -dy), r, r * 1.39)
+        p.restore()
     p.restore()

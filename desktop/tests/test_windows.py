@@ -2,7 +2,7 @@ from datetime import date, datetime, timedelta
 from threading import Event
 
 import pytest
-from PySide6.QtCore import QEvent, QPoint, QSettings, Qt, QTimer
+from PySide6.QtCore import QEvent, QPoint, QSettings, Qt, QTimeLine, QTimer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QLabel,
@@ -499,7 +499,12 @@ def test_knock_by_keyboard_from_passthrough(fish, monkeypatch):
         for i in (1, 2):
             QTest.keyClick(card.water, Qt.Key_Space)
             assert card.water.visits == i
+            assert (card.water.drift.state() == QTimeLine.Running) == (i == 2)
+        visitor = card.water.grab().toImage()
+        card.water.drift.setCurrentTime(680)
+        assert card.water.grab().toImage() != visitor
         card.accept()
+        assert card.water.drift.state() == QTimeLine.NotRunning
 
     monkeypatch.setattr(KnockCard, "exec", play)
     fish.tides.knock()

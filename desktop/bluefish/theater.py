@@ -19,8 +19,9 @@ from .fog import LIGHT, TRAIL, fog_cue, fog_recap, paint_boat, paint_fog
 from .harbor import basin, bubble, glint, glow, harbor, ripples, splash
 from .painting import ease, outline, shade, sparkle
 from .paths import FISH
-from .postcards import paint_moon, paint_shoe, paint_whale
+from .postcards import paint_moon, paint_shoe
 from .story_chat import StoryButton
+from .whale import drift_clock, swim
 
 MOON = QRectF(51, 46, 235, 131)
 BASIN = QRectF(353, 111, 211, 139)
@@ -97,14 +98,15 @@ def _curtain(p, progress):
         p.restore()
 
 
-def _basin(p, rise, has_hat):
+def _basin(p, rise, has_hat, seconds):
     basin(p, rise)
     if rise:
         p.save()
         p.setClipRect(QRectF(320, 40, 268, 162), Qt.IntersectClip)
-        p.translate(450, 253 - 89 * rise)
+        p.translate(450, 253 - 79 * rise - 17 * sin(pi * rise))
         p.scale(.62, .62)
-        paint_whale(p, hat=has_hat)
+        swim(p, seconds, hat=has_hat, stroke=1 - rise, curl=-1, flick=-.7, paddle=.8,
+             blink=1 - ease(rise, .42, .73), joy=sin(pi * rise))
         p.restore()
         splash(p, 453, 202, rise)
 
@@ -166,11 +168,25 @@ class Stage(QWidget):
         self.motion.setStartValue(0.)
         self.motion.setEndValue(1.)
         self.motion.valueChanged.connect(self.update)
+        self.drift = drift_clock(self)
+        self.whale_offset = 0
+        self.motion.finished.connect(self.start_drift)
+
+    @property
+    def whale_seconds(self):
+        return self.whale_offset + (self.motion.currentTime() + self.drift.currentTime()) / 1000
+
+    def start_drift(self):
+        if self.step >= 2 and self.isVisible():
+            self.drift.start()
 
     def advance(self):
         self.go_to((self.step + 1) % 4)
 
     def go_to(self, step):
+        self.whale_offset = self.whale_seconds if step == 3 else 0
+        self.drift.stop()
+        self.drift.setCurrentTime(0)
         self.motion.stop()
         self.knocked = False
         self.step = step
@@ -243,8 +259,11 @@ class Stage(QWidget):
         super().showEvent(event)
         if not self.step:
             self.motion.start()
+        elif self.motion.currentValue() == 1.:
+            self.start_drift()
 
     def hideEvent(self, event):
+        self.drift.stop()
         self.motion.stop()
         super().hideEvent(event)
 
@@ -318,7 +337,7 @@ class Stage(QWidget):
             sparkle(p, 100, -59, 28)
         p.restore()
         rise = ease(t, 0, .8) if self.step == 2 else float(end)
-        _basin(p, rise, self.hat and returned)
+        _basin(p, rise, self.hat and returned, self.whale_seconds)
         glow(p, 110, 312, 79, "#c21b162d", 12)
         self.paint_pet(p, 110, 314, .55)
         if not end or t < .23:
