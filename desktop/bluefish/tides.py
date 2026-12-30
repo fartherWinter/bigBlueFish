@@ -11,6 +11,7 @@ from .journal import Journal
 from .knock import KNOWN, TAP, KnockCard
 from .postcards import CAPTIONS, Postcard
 from .postoffice import ROUTES, PostOffice
+from .starbook import STARBOOK, StarAlbum, StarBook
 from .theater import Theater
 
 MAIL = "stories/postoffice/v1"
@@ -28,6 +29,7 @@ class Tides:
         self.available = available
         self.play_show = play_show
         self.share_story = share_story
+        self.album = StarAlbum(settings.value(STARBOOK), self._store)
         sprite.dive.share_story = share_story
         try:
             self.mail = PostOffice.loads(settings.value(MAIL))
@@ -166,10 +168,20 @@ class Tides:
 
     def theater(self, *, second=False, stars=False):
         play = Theater(self.received, self.settings.value(KNOWN, False, bool),
-                       self.sprite.dive.saved, self.sprite, lamp=self.lamp, second=second, stars=stars)
+                       self.sprite.dive.saved, self.sprite, lamp=self.lamp, second=second,
+                       stars=stars, album=self.album)
         play.to_chat.share = self.share_story
         play.exec()
+        card = play.open_card
         play.deleteLater()
+        if card:
+            self.starbook(card)
+
+    def starbook(self, card=None):
+        book = StarBook(self.album, card, self.sprite)
+        book.to_chat.share = self.share_story
+        book.exec()
+        book.deleteLater()
 
     def journal(self):
         dive = self.sprite.dive
@@ -182,6 +194,8 @@ class Tides:
         if dive.saved:
             title = "缺尾巴的小鱼" if dive.saved == "partial" else "珊瑚尾小鱼"
             book.add_entry(dive.saved, title, partial(dive.review, self.sprite))
+        if self.album.cards:
+            book.add_entry("stars", f"星图册 · {len(self.album.cards)} 张", self.starbook)
         book.add_action("看看海底", self.theater)
         book.add_action("雾里那一盏", partial(self.theater, second=True))
         book.add_action("捞星星", partial(self.theater, stars=True), primary=True)

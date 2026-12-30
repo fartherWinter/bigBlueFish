@@ -132,6 +132,11 @@ def constellation(route):
     return "小鱼座"
 
 
+def star_recap(route):
+    names = "、".join(NAMES[i] for i in route)
+    return f"在《小鲸鱼捞星星》里，我和小鲸鱼依次捞起了{names}，拼出了{constellation(route)}。"
+
+
 # Three large lights sit on the outline. Small knots fill in the rest at curtain call.
 FIGURES = {
     "小鱼座": ((0, 2, 4), ((177, 127), (231, 84), (308, 75), (377, 99),
@@ -147,7 +152,9 @@ FIGURES = {
 }
 
 
-def _figure(p, name, points, reveal, phase):
+def paint_figure(p, name, reveal, phase):
+    anchors, coords = FIGURES[name]
+    points = [QPointF(x, y) for x, y in coords]
     p.save()
     p.setOpacity(reveal)
     outline_path = QPainterPath(points[0])
@@ -172,6 +179,7 @@ def _figure(p, name, points, reveal, phase):
         glow(p, point.x(), point.y(), 16, "#d9ffdc8c")
         glint(p, point.x(), point.y(), 6 + 2 * sin(phase * tau * 4 + i))
     p.restore()
+    return tuple(points[i] for i in anchors)
 
 
 def _burst(p, pos, t, color):
@@ -285,8 +293,7 @@ class StarPool(QWidget):
 
     @property
     def recap(self):
-        names = "、".join(NAMES[i] for i in self.caught)
-        return f"在《小鲸鱼捞星星》里，我和小鲸鱼依次捞起了{names}，拼出了{constellation(self.caught)}。"
+        return star_recap(self.caught)
 
     def notify(self):
         self.setAccessibleName(self.action)
@@ -398,13 +405,11 @@ class StarPool(QWidget):
         morph = reveal = 0
         if len(route) == 3:
             name = constellation(route)
-            anchors, coords = FIGURES[name]
-            shape = [QPointF(x, y) for x, y in coords]
             morph = 1 if self.complete else ease(t, 1.46, 2.21)
             reveal = 1 if self.complete else ease(t, 2, 2.65)
-            for i, j in zip(route, anchors):
-                lights[i] = POINTS[i] + (shape[j] - POINTS[i]) * morph
-            _figure(p, name, shape, reveal, phase)
+            anchors = paint_figure(p, name, reveal, phase)
+            for i, point in zip(route, anchors):
+                lights[i] = POINTS[i] + (point - POINTS[i]) * morph
         for a, b in pairwise(route):
             p.save()
             p.setOpacity(1 - reveal)

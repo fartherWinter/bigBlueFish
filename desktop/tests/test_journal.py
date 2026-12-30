@@ -10,6 +10,7 @@ from bluefish.diving import Drawing
 from bluefish.journal import Journal
 from bluefish.knock import KNOWN, KnockCard
 from bluefish.postoffice import PostOffice
+from bluefish.starbook import STARBOOK, StarBook, StarCard
 from bluefish.theater import Theater
 from bluefish.tides import EXTRAS, LAMP, MAIL, Tides
 
@@ -220,6 +221,46 @@ def test_mail_status_is_visible_alongside_existing_keepsakes(fish, visit, qt):
 
     visit(inspect)
     assert fish.tides.mail.pending == "sea"
+
+
+def test_journal_starbook_turns_and_drafts_only_the_current_page(fish, qt, visit, monkeypatch):
+    fish.settings.setValue(KNOWN, True)
+    fish.settings.setValue(fish.sprite.dive.DRAWING, "complete")
+    assert fish.tides._save(PostOffice(received=frozenset({"sea", "moon"})))
+    cards = (StarCard((0, 2, 4), date.today(), False), StarCard((4, 1, 3), date.today(), True))
+    assert fish.tides.album.save(cards)
+    raw = fish.settings.value(STARBOOK)
+    draft = fish.chat.draft
+    draft.setPlainText("来看这张")
+    draft.selectAll()
+
+    def choose(journal):
+        qt.processEvents()
+        entry = button(journal, "星图册 · 2 张")
+        assert journal.entries.count() == 5 and entry.isVisible()
+        assert entry.geometry().bottom() < button(journal, "捞星星").geometry().top()
+        entry.click()
+
+    def browse(book):
+        book.setAttribute(Qt.WA_DontShowOnScreen)
+        book.show()
+        assert book.view.card == cards[0] and "小鱼座" in book.to_chat.story
+        book.previous.click()
+        assert "贝壳座" in book.view.accessibleName()
+        book.following.click()
+        assert book.page.text() == "1 / 2"
+        QTest.keyClick(book.following, Qt.Key_Space)
+        assert book.page.text() == "2 / 2" and book.view.card == cards[1]
+        assert not book.view.grab().isNull() and draft.toPlainText() == "来看这张"
+        book.to_chat.click()
+
+    monkeypatch.setattr(StarBook, "exec", browse)
+    visit(choose)
+    assert draft.toPlainText().startswith("来看这张\n")
+    assert "浪花星、蜜糖星、丁香星" in draft.toPlainText() and "小鱼座" not in draft.toPlainText()
+    draft.undo()
+    assert draft.toPlainText() == "来看这张" and fish.settings.value(STARBOOK) == raw
+    assert not fish.conversation.session.messages and not fish.conversation.memory.load()
 
 
 def test_hat_loses_its_source_after_clearing_the_mail(fish, visit, monkeypatch):

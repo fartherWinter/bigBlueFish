@@ -20,8 +20,9 @@ from PySide6.QtWidgets import (
 from .diving import paint_fish
 from .harbor import glint, glow, harbor
 from .lantern import NAMES, paint_lantern
-from .painting import outline
+from .painting import outline, star
 from .postcards import paint_hat, paint_moon, paint_whale
+from .stars import COLORS
 
 NOTES = {
     "star": "让今晚的流星有个落脚的地方。",
@@ -97,6 +98,10 @@ def _souvenir(kind):
             p.translate(-6, 0)
             p.scale(.32, .32)
             paint_whale(p, hat=False)
+        elif kind == "stars":
+            star(p, -23, 6, 16, -12, color=COLORS[0])
+            star(p, 23, 6, 16, 12, color=COLORS[2])
+            star(p, 0, -6, 20, color=COLORS[1])
         else:
             p.scale(.42, .42)
             p.translate(-100 if kind == "complete" else -74, -56)

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import edge_tts
 from pet.tts import sapi
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QImage
 
 from .actions import ALL_ACTIONS
@@ -16,11 +16,12 @@ from .app import Companion
 from .journal import Journal
 from .paths import FISH, MODEL
 from .postoffice import PostOffice
+from .starbook import StarBook
 from .theater import Theater
 from .windows import Preferences
 
 
-def verify_stories(fish):
+def verify_stories(fish, root):
     book = Journal(fish.sprite, False, "", "", fish.tides.hang)
     book.setAttribute(Qt.WA_DontShowOnScreen)
     book.show()
@@ -35,7 +36,8 @@ def verify_stories(fish):
     mail = PostOffice().send("moon", today - timedelta(days=1)).receive("moon", today)
     if not fish.tides._save(mail, silent=True) or "moon" not in fish.tides.received:
         return False
-    play = Theater(fish.tides.received, True, "partial", fish.sprite, lamp=fish.tides.lamp)
+    play = Theater(fish.tides.received, True, "partial", fish.sprite,
+                   lamp=fish.tides.lamp, album=fish.tides.album)
     play.setAttribute(Qt.WA_DontShowOnScreen)
     play.show()
     try:
@@ -60,11 +62,25 @@ def verify_stories(fish):
         for _ in range(3):
             play.next_button.click()
             play.pool.motion.setCurrentTime(play.pool.motion.duration())
-        return (play.to_chat.isVisible() and "小鱼座" in play.to_chat.story
-                and not play.pool.grab().isNull())
+        if not (play.to_chat.isVisible() and "小鱼座" in play.to_chat.story
+                and play.keep.isVisible() and not play.pool.grab().isNull()):
+            return False
+        play.keep.click()
+        if not fish.tides.album.cards:
+            return False
     finally:
         play.close()
         play.deleteLater()
+    album = StarBook(fish.tides.album, parent=fish.sprite)
+    album.setAttribute(Qt.WA_DontShowOnScreen)
+    album.show()
+    try:
+        path = root / "小鱼座.png"
+        return (not album.view.grab().isNull() and album.view.card.export(path)
+                and QImage(str(path)).size() == QSize(2160, 1440))
+    finally:
+        album.close()
+        album.deleteLater()
 
 
 def verify(app):
@@ -98,7 +114,7 @@ def verify(app):
         fish.sprite.setAttribute(Qt.WA_DontShowOnScreen)
         fish.sprite.bubble.setAttribute(Qt.WA_DontShowOnScreen)
         fish.sprite.show()
-        if not verify_stories(fish):
+        if not verify_stories(fish, root):
             return 8
         fish.sprite.say("嘿嘿，你好呀～今天过得怎么样呀？")
         bubble = fish.sprite.bubble.grab().toImage()

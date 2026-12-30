@@ -1,5 +1,6 @@
 """Two three-beat plays and a star fishing interlude, open to first-time visitors."""
 
+from datetime import date
 from math import pi, sin
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QVariantAnimation, Signal
@@ -21,6 +22,7 @@ from .harbor import basin, bubble, glint, glow, harbor, ripples, splash
 from .painting import ease, outline, shade, sparkle
 from .paths import FISH
 from .postcards import paint_moon, paint_shoe
+from .starbook import StarCard
 from .stars import StarPool
 from .story_chat import StoryButton
 from .whale import drift_clock, swim
@@ -389,8 +391,10 @@ class Stage(QWidget):
 
 class Theater(QDialog):
     def __init__(self, received: frozenset, knows_knock: bool, drawing: str, parent=None,
-                 *, lamp="", second=False, stars=False):
+                 *, lamp="", second=False, stars=False, album=None):
         super().__init__(parent, Qt.Dialog | Qt.WindowStaysOnTopHint)
+        self.album = album
+        self.open_card = None
         self.setObjectName("theater")
         self.setStyleSheet(PLAYBILL)
         self.resize(688, 528)
@@ -414,6 +418,9 @@ class Theater(QDialog):
         self.switch = QPushButton(objectName="quiet")
         self.switch.clicked.connect(lambda: self.change_act(not self.stage.second))
         title.addWidget(self.switch)
+        self.keep = QPushButton(objectName="quiet")
+        self.keep.clicked.connect(self.keep_card)
+        title.addWidget(self.keep)
         self.bonus = QPushButton("捞星星", objectName="quiet")
         self.bonus.clicked.connect(self.toggle_bonus)
         title.addWidget(self.bonus)
@@ -442,7 +449,8 @@ class Theater(QDialog):
         panel.addLayout(actions)
         for button in self.findChildren(QPushButton):
             button.setCursor(Qt.PointingHandCursor)
-        self.setTabOrder(self.switch, self.bonus)
+        self.setTabOrder(self.switch, self.keep)
+        self.setTabOrder(self.keep, self.bonus)
         self.setTabOrder(self.bonus, close)
         self.setTabOrder(close, self.knock)
         self.setTabOrder(self.knock, self.to_chat)
@@ -474,18 +482,40 @@ class Theater(QDialog):
 
     def star_cue(self):
         pool = self.pool
-        self.act.setText(f"番外   ·   小鲸鱼捞星星     {len(pool.caught)} / 3")
+        self.act.setText(f"番外 · 小鲸鱼捞星星   {len(pool.caught)} / 3")
         self.line.setText(pool.line)
         self.next_button.setText(pool.action)
         self.next_button.setEnabled(not pool.busy)
         self.to_chat.setVisible(pool.complete)
+        self.keep.setVisible(pool.complete and self.album is not None)
         if pool.complete:
             self.to_chat.set_story(pool.recap)
+            if self.album is not None:
+                if self.album.cards is None:
+                    self.keep.hide()
+                    self.line.setText("暂时读不懂星图册，原记录已保留。仍可带到聊天或重玩。")
+                else:
+                    found = self.album.find(tuple(pool.caught))
+                    self.keep.setText("翻开图册" if found else "收进图册")
         elif not pool.busy and self.next_button.hasFocus():
             pool.setFocus()
 
+    def keep_card(self):
+        route = tuple(self.pool.caught)
+        self.open_card = self.album.find(route)
+        if self.open_card:
+            self.accept()
+            return
+        card = StarCard(route, date.today(), self.pool.hat)
+        if self.album.save((card, *self.album.cards)):
+            self.keep.setText("翻开图册")
+            self.line.setText(f"{card.name}收好啦！在「潮汐手账」里也能翻到它。")
+        else:
+            self.line.setText("没能收进图册。请检查设置文件是否可写，再试一次。")
+
     def change_act(self, second):
         self.scenes.setCurrentWidget(self.stage)
+        self.keep.hide()
         self.next_button.setEnabled(True)
         self.switch.show()
         self.bonus.setText("捞星星")

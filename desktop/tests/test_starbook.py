@@ -1,0 +1,162 @@
+from datetime import date
+
+import pytest
+from PySide6.QtCore import QSettings, QSize, Qt, QTimeLine
+from PySide6.QtGui import QImage, QImageReader
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QFileDialog, QMessageBox
+
+from bluefish.postoffice import PostOffice
+from bluefish.starbook import STARBOOK, StarBook, StarCard
+from bluefish.theater import Theater
+from bluefish.tides import Tides
+
+FISH = StarCard((1, 2, 3), date(2026, 12, 1), True)
+SAIL = StarCard((1, 4, 0), date(2026, 12, 2), False)
+
+
+def fishing(fish):
+    play = Theater(fish.tides.received, False, "", fish.sprite, stars=True, album=fish.tides.album)
+    play.setAttribute(Qt.WA_DontShowOnScreen)
+    play.show()
+    return play
+
+
+def finish(play):
+    for _ in range(3):
+        play.next_button.click()
+        assert not play.keep.isVisible()
+        play.pool.motion.setCurrentTime(play.pool.motion.duration())
+
+
+def test_starbook_only_saves_on_request_and_keeps_other_orders_of_the_same_shape(fish, qt):
+    play = fishing(fish)
+    play.resize(play.minimumSizeHint())
+    qt.processEvents()
+    original = play.pool.geometry()
+    finish(play)
+    qt.processEvents()
+    assert play.keep.isVisible() and play.pool.geometry() == original
+    play.bonus.click()
+    assert not play.keep.isVisible()
+    play.bonus.click()
+    finish(play)
+    play.next_button.click()
+    assert not play.keep.isVisible() and not fish.settings.contains(STARBOOK)
+    finish(play)
+    play.keep.click()
+    assert play.keep.text() == "翻开图册" and play.isVisible()
+    play.next_button.click()
+    QTest.keyClick(play.pool, Qt.Key_Left)
+    finish(play)
+    assert play.keep.text() == "收进图册"
+    play.keep.click()
+    play.close()
+    store = QSettings(fish.settings.fileName(), QSettings.IniFormat)
+    tides = Tides(store, fish.sprite, fish.story_available, fish.play_show, fish.share_story)
+    assert tides.album.cards == (StarCard((0, 1, 2), date.today(), False),
+                                 StarCard((1, 2, 3), date.today(), False))
+    assert not fish.chat.draft.toPlainText()
+
+
+def test_starbook_duplicate_reopens_original_card_after_clearing_mail(fish, monkeypatch):
+    assert fish.tides._save(PostOffice(received=frozenset({"sea"})))
+    assert fish.tides.album.save((SAIL, FISH))
+    raw = fish.settings.value(STARBOOK)
+    monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.Yes)
+    fish.tides.clear()
+    opened = []
+
+    def replay(play):
+        play.setAttribute(Qt.WA_DontShowOnScreen)
+        play.show()
+        finish(play)
+        assert not play.pool.hat and play.keep.text() == "翻开图册"
+        play.keep.click()
+        assert not play.isVisible()
+
+    monkeypatch.setattr(Theater, "exec", replay)
+    monkeypatch.setattr(StarBook, "exec", lambda book: opened.append(book.view.card))
+    fish.tides.theater(stars=True)
+    assert opened == [FISH] and fish.settings.value(STARBOOK) == raw
+
+
+@pytest.mark.parametrize("raw", [
+    "?", '{"new":[]}', '[[[1,1,0],"2026-12-01",false]]', '[[[0,1,5],"2026-12-01",false]]',
+    '[[[0,1,2],"2026-02-30",true]]', '[[[true,2,3],"2026-12-01",true]]',
+    '[[[1,2,3],"2026-12-01",false],[[1,2,3],"2026-12-02",true]]',
+])
+def test_unreadable_starbook_keeps_record_and_playable_ending(fish, raw):
+    fish.settings.setValue(STARBOOK, raw)
+    fish.tides = Tides(fish.settings, fish.sprite, fish.story_available, fish.play_show, fish.share_story)
+    play = fishing(fish)
+    finish(play)
+    assert not play.keep.isVisible() and "已保留" in play.line.text()
+    assert play.to_chat.isVisible() and "小鱼座" in play.to_chat.story
+    play.close()
+    assert fish.settings.value(STARBOOK) == raw
+
+
+def test_starbook_failed_writes_allow_retry_and_last_removal_stops_animation(fish, tmp_path, monkeypatch):
+    blocked = tmp_path / "blocked"
+    blocked.touch()
+    unavailable = QSettings(str(blocked / "settings.ini"), QSettings.IniFormat)
+    fish.tides.settings = unavailable
+    play = fishing(fish)
+    finish(play)
+    play.keep.click()
+    assert not fish.tides.album.cards and "没能" in play.line.text()
+    fish.tides.settings = fish.settings
+    play.keep.click()
+    play.close()
+    kept, = fish.tides.album.cards
+    assert fish.tides.album.save((SAIL, kept))
+    book = StarBook(fish.tides.album, parent=fish.sprite)
+    book.setAttribute(Qt.WA_DontShowOnScreen)
+    book.show()
+    monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.No)
+    book.remove()
+    assert book.isVisible() and fish.settings.contains(STARBOOK)
+    monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.Yes)
+    fish.tides.settings = unavailable
+    book.remove()
+    assert book.isVisible() and "未能移出" in book.note.text() and book.view.card == SAIL
+    fish.tides.settings = fish.settings
+    book.remove()
+    assert book.view.card == kept and not book.previous.isEnabled() and not book.following.isEnabled()
+    book.remove()
+    assert not fish.settings.contains(STARBOOK) and not book.isVisible()
+    assert book.view.drift.state() == QTimeLine.NotRunning
+
+
+def test_starbook_saves_the_selected_card_as_png_and_leaves_it_after_removal(fish, tmp_path, monkeypatch):
+    assert fish.tides.album.save((SAIL, FISH))
+    book = StarBook(fish.tides.album, parent=fish.sprite)
+    book.setAttribute(Qt.WA_DontShowOnScreen)
+    book.show()
+    book.following.click()
+    path = tmp_path / "第一颗星.png"
+    monkeypatch.setattr(QFileDialog, "exec", lambda _: False)
+    book.export.click()
+    assert not path.exists()
+    monkeypatch.setattr(QFileDialog, "exec", lambda _: True)
+    for target, message in ((tmp_path / "星图.jpg", ".png"), (tmp_path / "missing" / "星图.png", "没能"),
+                            (path, "已保存")):
+        monkeypatch.setattr(QFileDialog, "selectedFiles", lambda _, dest=target: [str(dest)])
+        book.export.click()
+        assert message in book.note.text() and target.exists() == (target == path)
+    assert QImageReader.imageFormat(str(path)) == b"png"
+    saved = QImage(str(path))
+    assert saved.size() == QSize(2160, 1440)
+    monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.Yes)
+    book.remove()
+    assert book.view.card == SAIL and not book.note.toolTip() and QImage(str(path)) == saved
+    second = tmp_path / "风帆.png"
+    assert SAIL.export(second)
+    assert saved.pixelColor(0, 0) != QImage(str(second)).pixelColor(0, 0)
+    reverse = StarCard((3, 2, 1), FISH.day, FISH.hat)
+    assert reverse.export(second)
+    other = QImage(str(second))
+    assert other.copy(0, 0, 710, 630) == saved.copy(0, 0, 710, 630)
+    assert other.copy(0, 1220, 1440, 200) != saved.copy(0, 1220, 1440, 200)
+    book.close()
