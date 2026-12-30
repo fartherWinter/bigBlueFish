@@ -1,6 +1,7 @@
 """Build and check the Windows application, installer and source archive."""
 
 import argparse
+import shutil
 import subprocess
 import sys
 from hashlib import file_digest
@@ -32,7 +33,7 @@ def freeze():
         "--exclude-module", "PySide6.QtWebEngineCore",
     ]
     for src in (
-        FISH.parent, ICON, UPSTREAM / "LICENSE", UPSTREAM / "THIRD_PARTY_NOTICES.md",
+        ICON, UPSTREAM / "LICENSE", UPSTREAM / "THIRD_PARTY_NOTICES.md",
         MODEL / "LICENSE", MODEL / "tokens.txt", MODEL / "model.int8.onnx",
         MODEL / "test_wavs/zh.wav",
     ):
@@ -45,6 +46,9 @@ def freeze():
             dest = Path("licenses") / info.name
             args.extend(["--add-data", f"{item}:{dest}"])
     run(*args, ROOT / "main.py")
+    # These are already prepared WebP frames, not Python dependencies. Avoid
+    # classifying every frame as a potential binary in PyInstaller's analysis.
+    shutil.copytree(FISH.parent, DIST / "BigBlueFish/_internal/shenshen")
 
 
 def source_archive():

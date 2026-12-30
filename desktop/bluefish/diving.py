@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 
 from .painting import outline
 from .story_chat import StoryButton
+from .story_store import store_setting
 
 
 class Dive(QObject):
@@ -127,23 +128,13 @@ class Dive(QObject):
             self._show(parent, drawing, new=True)
 
     def _show(self, parent, drawing, *, new=False):
-        old = self.saved
-        dialog = Drawing(drawing == "complete", new, bool(old), parent)
+        save = partial(store_setting, self.settings, self.DRAWING, drawing) if new else None
+        dialog = Drawing(drawing == "complete", bool(self.saved), parent, save=save)
         dialog.to_chat.share = self.share_story
         accepted = dialog.exec() == QDialog.Accepted
         dialog.deleteLater()
-        if not new or not accepted:
-            return
-        self.settings.setValue(self.DRAWING, drawing)
-        self.settings.sync()
-        if self.settings.status() != QSettings.NoError:
-            if old:
-                self.settings.setValue(self.DRAWING, old)
-            else:
-                self.settings.remove(self.DRAWING)
-            QMessageBox.warning(parent, "深深的小画", "没能收好这张画，请检查本机设置文件是否可写。")
-            return
-        self.changed.emit()
+        if new and accepted:
+            self.changed.emit()
 
     def paint(self, painter: QPainter):
         if self.active:
@@ -273,8 +264,10 @@ class _Sketch(QWidget):
 
 
 class Drawing(QDialog):
-    def __init__(self, complete, new, replacing, parent=None):
+    def __init__(self, complete, replacing, parent=None, *, save=None):
         super().__init__(parent, Qt.Dialog | Qt.WindowStaysOnTopHint)
+        self.save = save
+        new = save is not None
         self.setWindowTitle("深深的小画")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 18, 18, 18)
@@ -300,3 +293,9 @@ class Drawing(QDialog):
         layout.addLayout(buttons)
         keep.setFocus()
         self.resize(348, 298 if new and replacing else 268)
+
+    def accept(self):
+        if self.save and not self.save():
+            QMessageBox.warning(self, "深深的小画", "没能收好这张画。请检查设置文件是否可写，再点「收好」重试。")
+            return
+        super().accept()

@@ -5,7 +5,7 @@ from functools import partial
 from math import pi, sin
 from random import choice
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QVariantAnimation, Signal
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimeLine, QVariantAnimation, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (
     QDialog,
@@ -191,11 +191,14 @@ class Stage(QWidget):
     def advance(self):
         self.go_to((self.step + 1) % 4)
 
+    def stop(self):
+        self.drift.stop()
+        self.motion.stop()
+
     def go_to(self, step):
         self.whale_offset = self.whale_seconds if step == 3 else 0
-        self.drift.stop()
+        self.stop()
         self.drift.setCurrentTime(0)
-        self.motion.stop()
         self.knocked = False
         self.step = step
         if step == 0:
@@ -265,14 +268,18 @@ class Stage(QWidget):
 
     def showEvent(self, event):
         super().showEvent(event)
-        if not self.step:
+        if self.motion.state() == QVariantAnimation.Paused:
+            self.motion.resume()
+        elif self.drift.state() == QTimeLine.Paused:
+            self.drift.setPaused(False)
+        elif not self.step and self.motion.currentValue() != 1.:
             self.motion.start()
-        elif self.motion.currentValue() == 1.:
-            self.start_drift()
 
     def hideEvent(self, event):
-        self.drift.stop()
-        self.motion.stop()
+        if self.motion.state() == QVariantAnimation.Running:
+            self.motion.pause()
+        if self.drift.state() == QTimeLine.Running:
+            self.drift.setPaused(True)
         super().hideEvent(event)
 
     def paintEvent(self, event):
@@ -394,9 +401,10 @@ class Stage(QWidget):
 
 class Theater(QDialog):
     def __init__(self, received: frozenset, knows_knock: bool, drawing: str, parent=None,
-                 *, lamp="", second=False, stars=False, album=None):
+                 *, lamp="", second=False, stars=False, album=None, hover_hint=False):
         super().__init__(parent, Qt.Dialog | Qt.WindowStaysOnTopHint)
         self.album = album
+        self.hover_hint = hover_hint
         self.open_card = None
         self.open_voyage = False
         self.setObjectName("theater")
@@ -476,6 +484,8 @@ class Theater(QDialog):
         self.stage.changed.connect(self.cue)
         self.stage.motion.finished.connect(self.cue)
         self.pool.changed.connect(self.star_cue)
+        self.finished.connect(self.stage.stop)
+        self.finished.connect(self.pool.motion.stop)
         self.change_act(second)
         if stars:
             self.toggle_bonus()
@@ -492,8 +502,10 @@ class Theater(QDialog):
 
     def toggle_bonus(self):
         if self.scenes.currentWidget() == self.pool:
+            self.pool.reset()
             self.change_act(self.stage.second)
             return
+        self.stage.stop()
         self.scenes.setCurrentWidget(self.pool)
         self.setWindowTitle("番外 · 小鲸鱼捞星星")
         self.bonus.setText("回第二幕" if self.stage.second else "回第一幕")
@@ -546,7 +558,8 @@ class Theater(QDialog):
         card = StarCard(route, date.today(), self.pool.hat)
         if self.album.save((card, *self.album.cards)):
             self.keep.setText("翻开图册")
-            self.line.setText(f"{card.name}收好啦！在「潮汐手账」里也能翻到它。")
+            tip = "回到桌面，等深深闲下来，把鼠标停在她身边试试。" if self.hover_hint else "在「潮汐手账」里也能翻到它。"
+            self.line.setText(f"{card.name}收好啦！{tip}")
         else:
             self.line.setText("没能收进图册。请检查设置文件是否可写，再试一次。")
 

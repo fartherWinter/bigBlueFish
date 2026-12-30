@@ -5,7 +5,6 @@ import pytest
 
 from bluefish.postoffice import PostOffice
 
-
 TODAY = date(2026, 12, 31)
 NEXT_DAY = date(2027, 1, 1)
 

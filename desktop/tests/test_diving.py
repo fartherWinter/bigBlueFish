@@ -1,8 +1,8 @@
+import pytest
 from PySide6.QtCore import QSettings, Qt
 from PySide6.QtGui import QImage, QPainter
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QMenu, QPushButton
-import pytest
 
 from bluefish.diving import Dive, Drawing
 

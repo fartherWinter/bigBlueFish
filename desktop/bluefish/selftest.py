@@ -18,12 +18,23 @@ from .paths import FISH, MODEL
 from .postoffice import PostOffice
 from .starbook import StarBook
 from .theater import Theater
+from .tides import PENDING_STAR
 from .voyage import Voyage
-from .windows import Preferences
+from .windows import Preferences, Welcome
 
 
 def verify_stories(fish, root):
+    welcome = Welcome()
+    welcome.setAttribute(Qt.WA_DontShowOnScreen)
+    welcome.show()
+    try:
+        if welcome.grab().isNull():
+            return False
+    finally:
+        welcome.close()
+        welcome.deleteLater()
     book = Journal(fish.sprite, False, "", "", fish.tides.hang)
+    book.suggest("和小鲸鱼捞三颗星，拼成一张星图。", "去捞星星", None)
     book.setAttribute(Qt.WA_DontShowOnScreen)
     book.show()
     try:
@@ -69,6 +80,8 @@ def verify_stories(fish, root):
         play.keep.click()
         if not fish.tides.album.cards:
             return False
+        if fish.settings.value(PENDING_STAR) != fish.tides.album.cards[0].route_id:
+            return False
     finally:
         play.close()
         play.deleteLater()
@@ -87,14 +100,14 @@ def verify_stories(fish, root):
     finally:
         album.close()
         album.deleteLater()
-    voyage = Voyage(card, parent=fish.sprite)
+    voyage = Voyage(card, parent=fish.sprite, back_title="回到原卡")
     voyage.setAttribute(Qt.WA_DontShowOnScreen)
     voyage.show()
     try:
         for _ in card.route:
             voyage.next_button.click()
             voyage.stage.motion.setCurrentTime(voyage.stage.motion.duration())
-        return (voyage.to_chat.isVisible() and card.name in voyage.to_chat.story
+        return (voyage.back.isVisible() and voyage.to_chat.isVisible() and card.name in voyage.to_chat.story
                 and not voyage.stage.grab().isNull())
     finally:
         voyage.close()

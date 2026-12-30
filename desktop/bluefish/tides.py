@@ -3,7 +3,7 @@
 from datetime import date
 from functools import partial
 
-from PySide6.QtCore import QSettings, QTimer
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QMessageBox
 
 from .actions import DIVE, IDLE, LOOK, MOON, PLANE, STAR
@@ -12,12 +12,15 @@ from .knock import KNOWN, TAP, KnockCard
 from .postcards import CAPTIONS, Postcard
 from .postoffice import ROUTES, PostOffice
 from .starbook import STARBOOK, StarAlbum, StarBook
+from .story_store import store_setting, store_settings
 from .theater import Theater
 from .voyage import Voyage
 
 MAIL = "stories/postoffice/v1"
 HINTS = "stories/postoffice/hints"
 EXTRAS = "stories/postoffice/extras"
+STAR_HINTS = "stories/starbook/hints"
+PENDING_STAR = "stories/starbook/pending"
 LAMP = "stories/lantern"
 ADDRESSES = {"moon": "月亮", "sea": "海底"}
 SHOWS = {"moon": MOON, "sea": DIVE}
@@ -30,7 +33,7 @@ class Tides:
         self.available = available
         self.play_show = play_show
         self.share_story = share_story
-        self.album = StarAlbum(settings.value(STARBOOK), self._store)
+        self.album = StarAlbum(settings.value(STARBOOK), self._store_album)
         sprite.dive.share_story = share_story
         try:
             self.mail = PostOffice.loads(settings.value(MAIL))
@@ -39,20 +42,19 @@ class Tides:
         sprite.looked_around.connect(self.hint)
 
     def _store(self, key, value):
-        # QSettings remembers the first error for the lifetime of the instance.
-        store = QSettings(self.settings.fileName(), self.settings.format())
-        previous = store.value(key)
-        if value is None:
-            store.remove(key)
-        else:
-            store.setValue(key, value)
-        store.sync()
-        if store.status() != QSettings.NoError:
-            if previous is None:
-                store.remove(key)
-            else:
-                store.setValue(key, previous)
+        return store_setting(self.settings, key, value)
+
+    def _store_album(self, cards, raw):
+        # New cards are always prepended. Removing one must never rearm an older card.
+        changes = {STARBOOK: raw}
+        if cards[:1] != self.album.cards[:1]:
+            newest = bool(cards) and self.album.find(cards[0].route) is None
+            enabled = self.settings.value(STAR_HINTS, True, bool)
+            changes[PENDING_STAR] = cards[0].route_id if newest and enabled else None
+        if not store_settings(self.settings, changes):
             return False
+        if self.sprite.star_hint and self.sprite.star_hint not in cards:
+            self.sprite.clear_star_hint()
         return True
 
     def _save(self, new, *, silent=False):
@@ -86,11 +88,20 @@ class Tides:
         return True
 
     def hint(self):
-        if not self.mail or not self.settings.value(HINTS, True, bool) or self.sprite.passthrough:
+        if self.sprite.passthrough or not self.available():
             return
-        new = self.mail.hint(date.today())
-        if new != self.mail and self.available() and self._save(new, silent=True):
-            self.sprite.envelope = True
+        if self.mail and self.settings.value(HINTS, True, bool):
+            new = self.mail.hint(date.today())
+            if new != self.mail:
+                if self._save(new, silent=True):
+                    self.sprite.envelope = True
+                    self.sprite.update()
+                return
+        if not self.album.cards or not self.settings.value(STAR_HINTS, True, bool):
+            return
+        card = self.album.cards[0]
+        if self.settings.value(PENDING_STAR) == card.route_id and self._store(PENDING_STAR, None):
+            self.sprite.star_hint = card
             self.sprite.update()
 
     def send(self, route):
@@ -167,20 +178,24 @@ class Tides:
             panel.exec()
             panel.deleteLater()
 
-    def theater(self, *, second=False, stars=False):
+    def theater(self, *, second=False, stars=False, from_journal=False):
+        hint = (not self.sprite.passthrough and not self.sprite.calm and LOOK in self.sprite.paths
+                and self.settings.value(STAR_HINTS, True, bool))
         play = Theater(self.received, self.settings.value(KNOWN, False, bool),
                        self.sprite.dive.saved, self.sprite, lamp=self.lamp, second=second,
-                       stars=stars, album=self.album)
+                       stars=stars, album=self.album, hover_hint=hint)
         play.to_chat.share = self.share_story
         play.exec()
-        card = play.open_card
+        card, sail = play.open_card, play.open_voyage
         play.deleteLater()
         if card:
             self.starbook(card)
-        elif play.open_voyage:
-            self.voyage()
+        elif sail:
+            self.voyage(from_journal=from_journal)
 
     def starbook(self, card=None):
+        if not self.album.cards or (card and card not in self.album.cards):
+            return
         book = StarBook(self.album, card, self.sprite)
         book.to_chat.share = self.share_story
         book.exec()
@@ -189,15 +204,31 @@ class Tides:
         if selected:
             self.voyage(selected)
 
-    def voyage(self, card=None):
-        play = Voyage(card, "sea" in self.received, self.sprite)
+    def voyage(self, card=None, *, from_journal=False):
+        back_title = "回到手账" if from_journal else "回到原卡" if card else ""
+        play = Voyage(card, "sea" in self.received, self.sprite, back_title=back_title)
         play.to_chat.share = self.share_story
         play.exec()
+        if back_title and play.result() == Voyage.Accepted:
+            # Leave the modal call stack before revisiting the journal or the same card.
+            revisit = self.journal if from_journal else partial(self.starbook, card)
+            QTimer.singleShot(0, self.sprite, revisit)
         play.deleteLater()
 
     def journal(self):
         dive = self.sprite.dive
         book = Journal(self.sprite, "sea" in self.received, dive.saved, self.lamp, self.hang)
+        ready = self.mail and self.mail.ready(date.today())
+        if ready:
+            book.suggest(f"{ADDRESSES[self.mail.pending]}给你回信了。", "拆开回信",
+                         partial(self.read, self.mail.pending, opening=True))
+        elif self.album.cards:
+            latest = self.album.cards[0]
+            book.suggest(f"沿着最近收藏的{latest.name}，再去看一次海。", "按图出航",
+                         partial(self.voyage, latest, from_journal=True))
+        else:
+            book.suggest("和小鲸鱼捞三颗星，拼成一张星图。", "去捞星星",
+                         partial(self.theater, stars=True, from_journal=True))
         for route in ROUTES:
             if route in self.received:
                 book.add_entry(route, CAPTIONS[route][0], partial(self.read, route))
@@ -208,26 +239,29 @@ class Tides:
             book.add_entry(dive.saved, title, partial(dive.review, self.sprite))
         if self.album.cards:
             book.add_entry("stars", f"星图册 · {len(self.album.cards)} 张", self.starbook)
-        book.add_action("看看海底", self.theater)
-        book.add_action("雾里那一盏", partial(self.theater, second=True))
-        book.add_action("捞星星", partial(self.theater, stars=True))
-        book.add_action("星潮夜航", self.voyage, primary=True)
+        book.add_action("看看海底", partial(self.theater, from_journal=True))
+        book.add_action("雾里那一盏", partial(self.theater, second=True, from_journal=True))
+        book.add_action("捞星星", partial(self.theater, stars=True, from_journal=True))
+        book.add_action("星潮夜航", partial(self.voyage, from_journal=True))
         if not self.mail:
             book.mail_status("暂时读不懂信件，原信件已保留。")
         elif self.mail.pending:
             route = self.mail.pending
-            if self.mail.ready(date.today()):
-                book.mail_status("有一封回信，等你拆开。", partial(self.read, route, opening=True))
+            if ready:
+                book.mail_status("有一封回信，等你拆开。")
             else:
                 book.mail_status(f"纸飞机正飞往{ADDRESSES[route]}，明天起可以拆信。")
         elif self.received != set(ROUTES):
             book.addresses([(label, partial(self.send, route))
                             for route, label in zip(ROUTES, ("寄给月亮", "寄到海底"))
                             if route not in self.received])
+        else:
+            book.mail_status("两封回信都收好了，翻到背面看看吧。")
         book.exec()
+        choice = book.choice
         book.deleteLater()
-        if book.choice:
-            book.choice()
+        if choice:
+            choice()
 
     def _option(self, menu, label, key):
         action = menu.addAction(label)
@@ -235,10 +269,20 @@ class Tides:
         action.setChecked(self.settings.value(key, True, bool))
 
         def change(enabled):
-            self.settings.setValue(key, enabled)
+            changes = {key: enabled}
+            if key == STAR_HINTS and not enabled:
+                changes[PENDING_STAR] = None
+            if not store_settings(self.settings, changes):
+                action.blockSignals(True)
+                action.setChecked(not enabled)
+                action.blockSignals(False)
+                QMessageBox.warning(self.sprite, "邮局设置", "设置没能保存，请检查设置文件是否可写后重试。")
+                return
             if not enabled:
                 if key == HINTS:
                     self.sprite.envelope = False
+                elif key == STAR_HINTS:
+                    self.sprite.clear_star_hint()
                 else:
                     self.sprite.keepsake = ""
                 self.sprite.update()
@@ -273,7 +317,9 @@ class Tides:
         post.addSeparator()
         options = post.addMenu("邮局设置")
         self._option(options, "来信时露出信角", HINTS)
+        self._option(options, "悬停时展示新星图", STAR_HINTS)
         self._option(options, "点播时显示彩蛋", EXTRAS)
         options.addAction("清空邮局…", self.clear).setEnabled(self.mail != PostOffice())
+        menu.addAction("潮汐手账", self.journal)
         self.sprite.dive.add_menu(menu, self.sprite)
         menu.addAction("看看海底", self.theater)

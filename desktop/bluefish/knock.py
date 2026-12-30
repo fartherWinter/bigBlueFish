@@ -7,11 +7,16 @@ from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLa
 from .actions import IDLE, LOOK
 from .painting import ease, outline, shade
 from .story_chat import StoryButton
+from .story_store import store_setting
 from .whale import drift_clock, swim
 
 TAP = "原地敲击桌面互动"
 KNOWN = "stories/knock/met"
 HELLO = "嘘，小声一点。下面是它的天花板。"
+
+
+def _remember(settings):
+    return settings.value(KNOWN, False, bool) or store_setting(settings, KNOWN, True)
 
 
 def _reply(p, visits, hat, seconds):
@@ -84,9 +89,9 @@ class Knock:
                 self._tap()
             else:
                 self.waiting = False
-                self.sprite.settings.setValue(KNOWN, True)
+                saved = _remember(self.sprite.settings)
                 self.sprite.play(LOOK, gesture=True, end=65, knocking=True)
-                self.sprite.say(HELLO)
+                self.sprite.say(HELLO if saved else "暗号没能保存，请从「敲敲海面」重试。")
                 self.timer.start(5500)
 
     def cancel(self):
@@ -168,8 +173,7 @@ class KnockCard(QDialog):
         if self.water.visits == 2:
             if self.water.isVisible():
                 self.water.drift.start()
-            self.settings.setValue(KNOWN, True)
-            self.label.setText(HELLO)
+            self.label.setText(HELLO if _remember(self.settings) else "暗号没能保存，请再敲两下重试。")
         else:
             self.water.drift.stop()
             self.label.setText("咚！它回了一声。再敲一下？")

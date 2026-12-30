@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMenu,
     QPushButton,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -122,7 +123,14 @@ class Journal(QDialog):
             QLabel#subtle {font-size:13px;}
         """)
         self.choice = None
-        page = QVBoxLayout(self)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.scroll = QScrollArea(widgetResizable=True)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        layout.addWidget(self.scroll)
+        sheet = QFrame(objectName="settingsBody")
+        self.scroll.setWidget(sheet)
+        page = QVBoxLayout(sheet)
         page.setContentsMargins(0, 0, 0, 0)
         page.setSpacing(0)
         self.preview = LampPreview()
@@ -131,6 +139,11 @@ class Journal(QDialog):
         self.body.setContentsMargins(22, 16, 22, 18)
         self.body.setSpacing(9)
         page.addLayout(self.body)
+        self.suggestion = QHBoxLayout()
+        self.body.addLayout(self.suggestion)
+        rule = QFrame(objectName="rule")
+        rule.setFixedHeight(1)
+        self.body.addWidget(rule)
         self.hung = hung
         self.save = save
         controls = QHBoxLayout()
@@ -156,7 +169,7 @@ class Journal(QDialog):
         self.remove.setAutoDefault(False)
         self.remove.clicked.connect(lambda: self.apply_lamp(""))
         controls.addWidget(self.remove)
-        self.hang = QPushButton(objectName="primary")
+        self.hang = QPushButton(objectName="play")
         self.hang.setAutoDefault(False)
         self.hang.clicked.connect(lambda: self.apply_lamp(self.preview.kind))
         controls.addWidget(self.hang)
@@ -166,11 +179,14 @@ class Journal(QDialog):
         self.select(hung or "star")
         self.body.addSpacing(6)
         self.post = QHBoxLayout()
-        self.post.addWidget(QLabel("海边收藏", objectName="heading"))
+        self.post.addWidget(QLabel("潮汐邮局", objectName="heading"))
         self.post.addStretch()
         self.body.addLayout(self.post)
-        self.note = QLabel("寄出一架纸飞机，明天来这里拆第一封回信。", objectName="subtle", wordWrap=True)
+        self.note = QLabel("寄出一架纸飞机，明天来这里拆回信。", objectName="subtle", wordWrap=True)
         self.body.addWidget(self.note)
+        self.collection = QLabel("海边收藏", objectName="heading")
+        self.collection.hide()
+        self.body.addWidget(self.collection)
         self.entries = QGridLayout()
         self.entries.setSpacing(8)
         self.entries.setColumnStretch(0, 1)
@@ -189,6 +205,11 @@ class Journal(QDialog):
         self.actions.addStretch()
         self.body.addLayout(self.actions)
         self.setMinimumWidth(468)
+
+    def sizeHint(self):
+        page = self.scroll.widget().sizeHint()
+        screen = self.screen().availableGeometry()
+        return QSize(max(514, page.width()), min(page.height(), screen.height() - 72))
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -218,25 +239,29 @@ class Journal(QDialog):
         self.choice = callback
         self.accept()
 
+    def suggest(self, text, title, callback):
+        self.suggestion.addWidget(QLabel(text, objectName="section", wordWrap=True), 1)
+        self.next_button = QPushButton(title, objectName="primary")
+        self.next_button.setAccessibleDescription(text)
+        self.next_button.clicked.connect(partial(self._choose, callback))
+        self.next_button.setDefault(True)
+        self.next_button.setFocus()
+        self.suggestion.addWidget(self.next_button)
+
     def add_entry(self, kind, title, callback):
-        self.note.hide()
+        self.collection.show()
         button = QPushButton(_souvenir(kind), title, objectName="keepsake")
         button.setIconSize(QSize(48, 36))
         button.clicked.connect(partial(self._choose, callback))
         self.entries.addWidget(button, *divmod(self.entries.count(), 2))
 
-    def add_action(self, title, callback, *, primary=False):
-        button = QPushButton(title, objectName="primary" if primary else "play")
+    def add_action(self, title, callback):
+        button = QPushButton(title, objectName="play")
         button.clicked.connect(partial(self._choose, callback))
         self.actions.addWidget(button)
 
-    def mail_status(self, text, open_mail=None):
+    def mail_status(self, text):
         self.note.setText(text)
-        self.note.show()
-        if open_mail:
-            button = QPushButton("拆开回信")
-            button.clicked.connect(partial(self._choose, open_mail))
-            self.post.addWidget(button)
 
     def addresses(self, routes):
         button = QPushButton("寄一封信")

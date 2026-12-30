@@ -1,8 +1,10 @@
+#define BigBlueFishVersion "3.1.0"
+
 [Setup]
 AppId={{C4A6FB7F-05CD-4143-90DB-F36EB237C6E1}
 AppName=BigBlueFish
-AppVersion=3.0.0
-VersionInfoVersion=3.0.0.0
+AppVersion={#BigBlueFishVersion}
+VersionInfoVersion={#BigBlueFishVersion}.0
 SetupIconFile=.cache\upstream\assets\icon.ico
 PrivilegesRequired=lowest
 DefaultDirName={localappdata}\Programs\BigBlueFish
@@ -85,7 +87,7 @@ begin
   if not IsUpgrade or not DirExists(ProfileDir) then
     Exit;
   Root := ProfileDir + '\';
-  Backup := Root + 'backups\before-3.0.0-' + GetDateTimeString('yyyymmdd-hhnnss', '-', ':') + '\';
+  Backup := Root + 'backups\before-{#BigBlueFishVersion}-' + GetDateTimeString('yyyymmdd-hhnnss', '-', ':') + '\';
   Sessions := 'sessions\shenshen\';
   Result := '备份失败，尚未覆盖旧版本。请退出深深并检查磁盘空间和目录权限：' + Backup;
   if not ForceDirectories(Backup + Sessions) or

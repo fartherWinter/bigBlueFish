@@ -34,7 +34,7 @@ from .jobs import Jobs
 from .paths import ROOT
 from .sprite import SCALES, Sprite, fit, work_area
 from .tides import Tides
-from .windows import Chat, Memories, Preferences
+from .windows import Chat, Memories, Preferences, Welcome
 
 
 def desktop_busy():
@@ -111,6 +111,8 @@ class Companion:
         self.chat.memories.clicked.connect(lambda: self.manage_memories(self.chat))
         self.chat.pin.connect(self.pin)
         self.chat.confirm.clicked.connect(self.confirm_memory)
+        self.chat.update_send(bool(self.key))
+        self.chat.draft.textChanged.connect(lambda: self.chat.update_send(bool(self.key)))
         self.chat.draft.submitted.connect(self.send)
         self.chat.send.clicked.connect(self.send)
         self.chat.stop.clicked.connect(self.stop)
@@ -146,8 +148,22 @@ class Companion:
 
     def start(self):
         self.sprite.show()
-        if not self.key and not self.settings.value("offline", False, bool):
-            QTimer.singleShot(0, self.preferences)
+        # Existing preferences and story collections predate the welcomeSeen flag.
+        if (not self.key and not self.settings.allKeys() and self.settings.status() == QSettings.NoError
+                and not self.conversation.session.messages and not self.conversation.memory.load()):
+            QTimer.singleShot(0, self.sprite, self.welcome)
+
+    def welcome(self):
+        dialog = Welcome()
+        choice = dialog.exec()
+        dialog.deleteLater()
+        self.settings.setValue("welcomeSeen", True)
+        self.settings.setValue("offline", True)
+        self.settings.sync()
+        if choice == Welcome.STARS:
+            self.tides.theater(stars=True)
+        elif choice == Welcome.CHAT:
+            self.preferences()
 
     def preferences(self):
         dialog = Preferences(self.settings, bool(self.key), self.chat if self.chat.isVisible() else None)
@@ -206,10 +222,12 @@ class Companion:
         accepted = dialog.exec()
         dialog.key.clear()
         dialog.deleteLater()
+        self.chat.update_send(bool(self.key))
         if accepted and start_chat and self.key:
             self.open_chat()
 
     def open_chat(self):
+        self.sprite.clear_star_hint()
         self.sprite.knock.cancel()
         if self.background:
             self.stop()
@@ -356,7 +374,7 @@ class Companion:
 
     def send(self):
         text = self.chat.draft.toPlainText().strip()
-        if not text or self.busy or self.transcribing or self.mic.source:
+        if self.busy or self.transcribing or self.mic.source:
             return
         if parse_remember_command(text) is not None:
             if self.pin(text):
@@ -364,8 +382,12 @@ class Companion:
             return
         if not self.key:
             self.preferences()
-            if not self.key:
-                return
+            if self.key and text:
+                self.chat.notice("聊天已设置，草稿还没发出。确认后点「发送」。")
+            self.chat.draft.setFocus()
+            return
+        if not text:
+            return
         self.speaker.stop()
         self.chat.draft.clear()
         self.request(text)
@@ -492,7 +514,8 @@ class Companion:
     def block_care(self):
         return (not self.settings.value("careEnabled", True, bool)
                 or self.sprite.dive.active or self.sprite.knock.active
-                or self.sprite.mailing or self.sprite.envelope or self.sprite.keepsake != ""
+                or self.sprite.mailing or self.sprite.envelope or self.sprite.star_hint is not None
+                or self.sprite.keepsake != ""
                 or self.quiet or self.sprite.focused or self.sprite.sleeping or self.sprite.suspended
                 or not self.sprite.isVisible()
                 or self.chat.isVisible() or self.transcribing or self.sprite.dragging
@@ -505,6 +528,7 @@ class Companion:
             self._pause_roaming()
 
     def _pause_roaming(self):
+        self.sprite.clear_star_hint()
         if self.background:
             self.stop()
         if self.sprite.action == STAR:

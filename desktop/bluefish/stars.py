@@ -153,7 +153,7 @@ FIGURES = {
 }
 
 
-def paint_figure(p, name, reveal, phase):
+def paint_figure(p, name, reveal, phase, *, on_desktop=False):
     anchors, coords = FIGURES[name]
     points = [QPointF(x, y) for x, y in coords]
     p.save()
@@ -174,6 +174,9 @@ def paint_figure(p, name, reveal, phase):
     else:
         glow(p, 238, 119, 18, "#fffad286")
         glint(p, 238, 119, 6)
+    if on_desktop:
+        # The desktop behind the sprite can be white or dark.
+        p.strokePath(outline_path, outline("#ba334876", 9))
     p.strokePath(outline_path, outline("#478affff", 6))
     p.strokePath(outline_path, outline("#fff6ce", 1.7))
     for i, point in enumerate(points[:-1]):
@@ -181,6 +184,31 @@ def paint_figure(p, name, reveal, phase):
         glint(p, point.x(), point.y(), 6 + 2 * sin(phase * tau * 4 + i))
     p.restore()
     return tuple(points[i] for i in anchors)
+
+
+def paint_star_hint(p, card, frame):
+    """Trace the saved order in the clear space beside the 65-frame hover gesture."""
+    fade = 1 - ease(frame, 50, 64)
+    if frame < 1 or not fade:
+        return
+    p.save()
+    p.setRenderHint(QPainter.Antialiasing)
+    # She looks left when the third star settles.
+    p.translate(110, 152 - 16 * ease(frame, 4, 64))
+    p.scale(.53, .53)
+    p.translate(-320, -130)
+    anchors = paint_figure(p, card.name, fade * ease(frame, 25, 37), frame / 64, on_desktop=True)
+    for i, (color, anchor) in enumerate(zip(card.route, anchors)):
+        start = 1 + 9 * i
+        rise = ease(frame, start, start + 8)
+        if not rise:
+            break
+        p.setOpacity(fade * rise)
+        x, y = anchor.x(), anchor.y() + 22 * (1 - rise)
+        glow(p, x, y, 48, COLORS[color])
+        glint(p, x, y, 30)
+        star(p, x, y, 21 + 6 * sin(pi * rise), 35 * (1 - rise), color=COLORS[color])
+    p.restore()
 
 
 def _burst(p, pos, t, color):

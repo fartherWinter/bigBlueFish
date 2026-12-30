@@ -330,7 +330,7 @@ class Crossing(QWidget):
 
 
 class Voyage(QDialog):
-    def __init__(self, card=None, hat=False, parent=None):
+    def __init__(self, card=None, hat=False, parent=None, *, back_title=""):
         super().__init__(parent, Qt.Dialog | Qt.WindowStaysOnTopHint)
         self.setObjectName("theater")
         self.setWindowTitle("第三幕 · 星潮夜航")
@@ -365,6 +365,9 @@ class Voyage(QDialog):
         close = QPushButton("合上小剧场", objectName="quiet")
         close.clicked.connect(self.reject)
         actions.addWidget(close)
+        self.back = QPushButton(back_title, objectName="quiet")
+        self.back.clicked.connect(self.accept)
+        actions.addWidget(self.back)
         actions.addStretch()
         self.to_chat = StoryButton(self, "")
         actions.addWidget(self.to_chat)
@@ -388,6 +391,7 @@ class Voyage(QDialog):
         stage = self.stage
         self.act.setText(f"第三幕   星潮夜航    ·    {stage.name}   {stage.step} / 3")
         self.switch.setVisible(self.card is None and not stage.busy and stage.step in (0, 3))
+        self.back.setVisible(bool(self.back.text()) and stage.step == 3)
         self.to_chat.setVisible(stage.step == 3)
         if stage.step == 3:
             ending = ENDINGS[stage.name]

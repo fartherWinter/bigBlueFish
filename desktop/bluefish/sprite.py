@@ -51,6 +51,7 @@ from .knock import Knock
 from .lantern import paint_star_lamp
 from .paths import FISH
 from .postcards import paint_envelope, paint_keepsake
+from .stars import paint_star_hint
 
 FLOATING = Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
 LAND_CUT, LAND_REBOUND, LAND_END = 65, 185, 204
@@ -324,6 +325,7 @@ class Sprite(QWidget):
         self.dive = Dive(settings, self)
         self.knock = Knock(self)
         self.envelope = False
+        self.star_hint = None
         self.keepsake = ""
         self.manual_show = False
         self.mailing = False
@@ -369,6 +371,7 @@ class Sprite(QWidget):
         if enabled:
             self.knock.cancel()
             self.envelope = False
+            self.star_hint = None
             self.update()
         self.passthrough = enabled
         self.settings.setValue("passthrough", enabled)
@@ -396,6 +399,7 @@ class Sprite(QWidget):
         if not knocking:
             self.knock.cancel()
         self.envelope = False
+        self.star_hint = None
         self.keepsake = ""
         self.manual_show = False
         self.mailing = False
@@ -588,13 +592,15 @@ class Sprite(QWidget):
                 painter.translate(0, self.height() * dip)
                 painter.scale(1, 1 - dip)
             painter.drawPixmap(self.rect(), self.image)
-            if self.keepsake or self.envelope or self.knock.active or self.dive.active:
+            if self.keepsake or self.envelope or self.star_hint or self.knock.active or self.dive.active:
                 painter.scale(self.width() / 640, self.height() / 360)
                 if self.keepsake:
                     paint = paint_star_lamp if self.action == STAR else paint_keepsake
                     paint(painter, self.keepsake, self.clips[self.action].currentFrameNumber())
                 if self.envelope:
                     paint_envelope(painter)
+                elif self.star_hint and self.action == LOOK and not self.calm:
+                    paint_star_hint(painter, self.star_hint, self.clips[LOOK].currentFrameNumber())
                 if self.knock.active:
                     self.knock.paint(painter)
                 if self.dive.active and not (self.sleeping or self.dragging or self.quiet
@@ -614,9 +620,15 @@ class Sprite(QWidget):
                 return
             self.play(self.choreography.touch(self.head_pat, self.idle_preference), gesture=True)
 
+    def clear_star_hint(self):
+        if self.star_hint:
+            self.star_hint = None
+            self.update()
+
     def cancel_interaction(self):
         self.knock.cancel()
         self.envelope = False
+        self.clear_star_hint()
         self.keepsake = ""
         self.click.stop()
         self.drag_count = 0

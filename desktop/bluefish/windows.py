@@ -1,7 +1,7 @@
 from datetime import datetime
 from math import ceil
 
-from pet.chat.memory import MAX_ENTRY_CHARS
+from pet.chat.memory import MAX_ENTRY_CHARS, parse_remember_command
 from pet.chat.memory_recall import LAYER_LABELS, is_archived, layer_of
 from pet.context_menus.icons import vector_widget_icon
 from PySide6.QtCore import QEvent, QRectF, QSize, Qt, QTimer, Signal
@@ -28,8 +28,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .actions import IDLE
 from .dialogue import MemoryMode, local_time, scheduled_event
+from .harbor import glow, harbor, ripples
+from .painting import outline, star
 from .paths import FISH
+from .postcards import paint_whale
+from .stars import COLORS
+
+IDLE_IMAGE = FISH / "idle" / IDLE / "f_0001.webp"
 
 
 def tool(name, label, size=32):
@@ -51,8 +58,7 @@ def heading(title, caption, *tools):
     row.setContentsMargins(16, 14, 12, 14)
     row.setSpacing(2)
     picture = QLabel()
-    source = next((FISH / "idle").glob("*/f_0001.webp"))
-    image = QPixmap(str(source)).copy(224, 56, 192, 192)
+    image = QPixmap(str(IDLE_IMAGE)).copy(224, 56, 192, 192)
     avatar = QPixmap(100, 100)
     avatar.fill(Qt.transparent)
     painter = QPainter(avatar)
@@ -162,6 +168,66 @@ def theme(dark):
         QMenu::icon {{left:7px;}}
         QToolTip {{background:{surface}; color:{fg}; border:1px solid {border}; padding:4px;}}
     """
+
+
+def welcome_picture():
+    """The first three stars over the same bay as the theater."""
+    picture = QPixmap(896, 392)
+    picture.setDevicePixelRatio(2)
+    with QPainter(picture) as p:
+        p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
+        p.scale(.7, .7)
+        p.drawImage(0, 0, harbor())
+        glow(p, 148, 243, 103, "#a9abfff5", 13)
+        pet = QPixmap(str(IDLE_IMAGE))
+        if not pet.isNull():
+            p.drawPixmap(QRectF(-108, -18, 512, 288), pet, QRectF(pet.rect()))
+        p.setPen(outline("#a8fff3bf", 2))
+        p.drawLine(248, 130, 311, 64)
+        p.drawLine(311, 64, 385, 108)
+        for x, y, radius, i in ((248, 130, 20, 0), (311, 64, 27, 1), (385, 108, 23, 2)):
+            glow(p, x, y, radius * 2, COLORS[i])
+            star(p, x, y, radius, (i - 1) * 13, color=COLORS[i])
+        ripples(p, 420, 246, 90)
+        p.translate(411, 199)
+        p.scale(.64, .64)
+        paint_whale(p, hat=False, joy=1)
+    return picture
+
+
+class Welcome(QDialog):
+    STARS = QDialog.Accepted
+    CHAT = 2
+
+    def __init__(self):
+        super().__init__(None, Qt.Dialog | Qt.WindowStaysOnTopHint)
+        self.setWindowTitle("深深 · 桌沿有海")
+        page = QVBoxLayout(self)
+        page.setContentsMargins(0, 0, 0, 0)
+        page.setSpacing(0)
+        scene = QLabel()
+        scene.setPixmap(welcome_picture())
+        scene.setAccessibleName("深深和小鲸鱼在海湾里找到了三颗星")
+        page.addWidget(scene)
+        body = QVBoxLayout()
+        body.setContentsMargins(22, 18, 22, 18)
+        body.setSpacing(8)
+        body.addWidget(QLabel("嗨，我是深深。", objectName="heading"))
+        body.addWidget(QLabel("和小鲸鱼捞三颗星，拼一张星图吧。离线也能玩。", wordWrap=True))
+        body.addSpacing(6)
+        actions = QHBoxLayout()
+        for title, style, action in (("一起捞星星", "primary", self.accept),
+                                     ("在桌面陪我", "", self.reject),
+                                     ("设置聊天", "quiet", lambda: self.done(self.CHAT))):
+            button = QPushButton(title, objectName=style)
+            button.setCursor(Qt.PointingHandCursor)
+            button.clicked.connect(action)
+            actions.addWidget(button)
+        body.addLayout(actions)
+        body.addSpacing(4)
+        body.addWidget(QLabel("右键我或托盘图标，打开「潮汐手账」，随时回来玩。", objectName="subtle", wordWrap=True))
+        page.addLayout(body)
+        self.setFixedSize(self.sizeHint())
 
 
 class Shore(QWidget):
@@ -355,15 +421,26 @@ class Chat(QWidget):
             painter.end()
             self.mic.setIcon(QIcon(glyph))
         self.stop = tool("stop", "停止录音、听写、生成或朗读")
-        self.send = QPushButton("发送", objectName="primary")
+        self.send = QPushButton(objectName="primary")
         self.send.ensurePolished()
-        self.send.setIcon(vector_widget_icon(self.send, "send"))
+        self.update_send(False)
         controls.addWidget(self.mic)
         controls.addWidget(self.stop)
         controls.addStretch()
         controls.addWidget(self.send)
         compose.addLayout(controls)
         self.draft.setFocus()
+
+    def update_send(self, has_key):
+        if parse_remember_command(self.draft.toPlainText()) is not None:
+            label, icon = "记住", "pin"
+        elif has_key:
+            label, icon = "发送", "send"
+        else:
+            label, icon = "设置聊天", "settings"
+        if label != self.send.text():
+            self.send.setText(label)
+            self.send.setIcon(vector_widget_icon(self.send, icon))
 
     def notice(self, message):
         self.status.setText(message)

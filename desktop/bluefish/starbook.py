@@ -39,6 +39,10 @@ class StarCard:
     def name(self):
         return constellation(self.route)
 
+    @property
+    def route_id(self):
+        return "".join(str(i + 1) for i in self.route)
+
     def export(self, path):
         image = QImage(2160, 1440, QImage.Format_RGB32)
         with QPainter(image) as p:
@@ -93,8 +97,10 @@ class StarAlbum:
         return routes
 
     def save(self, cards):
+        if self.cards is None:
+            return False
         rows = [(card.route, card.day.isoformat(), card.hat) for card in cards]
-        if not self.store(STARBOOK, json.dumps(rows) if rows else None):
+        if not self.store(cards, json.dumps(rows) if rows else None):
             return False
         self.cards = cards
         return True
@@ -234,8 +240,7 @@ class StarBook(QDialog):
 
     def save_image(self):
         card = self.view.card
-        order = "".join(str(i + 1) for i in card.route)
-        name = f"{card.name}-{card.day.isoformat()}-{order}.png"
+        name = f"{card.name}-{card.day.isoformat()}-{card.route_id}.png"
         path = Path(QStandardPaths.writableLocation(QStandardPaths.PicturesLocation)) / name
         dialog = QFileDialog(self, "保存星图", str(path), "PNG 图片 (*.png)")
         dialog.setAcceptMode(QFileDialog.AcceptSave)
