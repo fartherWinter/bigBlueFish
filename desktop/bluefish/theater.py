@@ -13,12 +13,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .actions import IDLE
+from .actions import IDLE, WAVE
 from .diving import paint_fish
-from .fog import LIGHT, TRAIL, fog_cue, fog_recap, paint_fog
+from .fog import LIGHT, TRAIL, fog_cue, fog_recap, paint_boat, paint_fog
+from .harbor import basin, bubble, glint, glow, harbor, ripples, splash
 from .painting import ease, outline, shade, sparkle
 from .paths import FISH
-from .postcards import paint_hat, paint_moon, paint_shoe, paint_whale
+from .postcards import paint_moon, paint_shoe, paint_whale
 from .story_chat import StoryButton
 
 MOON = QRectF(51, 46, 235, 131)
@@ -26,102 +27,91 @@ BASIN = QRectF(353, 111, 211, 139)
 SKETCH = QRectF(189, 236, 186, 112)
 WATER = QRectF(370, 259, 223, 78)
 
+PLAYBILL = """
+    QDialog#theater {background:#091a40;}
+    QLabel {color:#f3f7ff; font-size:16px;}
+    QLabel#act {color:#ffdc9d; font-size:15px; font-weight:600;}
+    QPushButton {background:#193459; border:1px solid #3a5377; color:#dcecff;
+                 padding:8px 16px; border-radius:8px;}
+    QPushButton#quiet {background:transparent; color:#b8cce6; border:1px solid transparent;
+                       font-size:13px; padding:5px 7px;}
+    QPushButton:hover, QPushButton#quiet:hover {background:#244469; color:white;}
+    QPushButton:pressed, QPushButton#quiet:pressed {background:#132b50;}
+    QPushButton#primary {background:#ffda96; border:1px solid #ffda96; color:#1c2943;
+                         font-weight:600; padding:8px 20px;}
+    QPushButton#primary:hover {background:#ffebbc; border-color:#ffebbc;}
+    QPushButton#primary:pressed {background:#f8bb74;}
+    QPushButton:focus, QPushButton#quiet:focus {border:1px solid #a2dfff;}
+    QPushButton#primary:focus {border:1px solid #fff8da;}
+"""
+
 
 def _backdrop(p, night):
-    sky = "#132852" if night else "#2d4479"
-    p.fillRect(0, 0, 640, 225, shade(0, 224, sky, "#465e8e" if night else "#f6bdd0"))
-    p.fillRect(0, 223, 640, 137, shade(223, 360, "#6cbdce" if not night else "#47739a", "#164166"))
-    p.setPen(Qt.NoPen)
-    p.setBrush(QColor(255, 246, 201, 175))
-    for i in range(53):
-        r = 1 + .45 * (i % 3)
-        p.drawEllipse(QPointF(17 + i * 107 % 604, 14 + i * 79 % 200), r, r)
-    for x, y, r in ((82, 141, 8), (213, 41, 5), (313, 112, 6), (496, 70, 10),
-                    (533, 110, 5), (241, 195, 6), (284, 174, 5)):
-        sparkle(p, x, y, r)
-    p.setPen(outline("#bfe8ee", 2))
-    for i in range(48):
-        x, y = 140 + i * 67 % 470, 226 + i * 29 % 122
-        p.drawLine(x, y, x + 8 + i * 7 % 24, y)
-    # Clothesline, two wooden clips and scalloped velvet curtains.
-    rope = QPainterPath(QPointF(10, 25))
-    rope.quadTo(265, 111, 630, 35)
-    p.strokePath(rope, outline("#ffddac", 3))
-    for x, y in ((92, 50), (240, 68)):
-        p.setPen(outline("#ffdfad", 1.5))
-        p.drawLine(x, y, x, 91)
+    p.drawImage(0, 0, harbor(dusk=True))
+    if night:
+        p.fillRect(0, 0, 640, 360, QColor(24, 29, 84, round(90 * night)))
+    rope = QPainterPath(QPointF(-2, 11))
+    rope.quadTo(265, 110, 642, 8)
+    p.strokePath(rope, outline("#674351", 3))
+    p.strokePath(rope, outline("#ffddac", 1.4))
+    for i in range(1, 16):
+        point = rope.pointAtPercent(i / 16)
+        x, y = point.x(), point.y() + 5
+        glow(p, x, y, 16, "#eaffb054")
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#fff7cd"))
+        p.drawEllipse(QPointF(x, y), 3, 4)
+    for x, y in ((92, 40), (240, 59)):
+        p.setPen(outline("#ffdfad", 2))
+        p.drawLine(x, y, x, 79)
         p.setBrush(QColor("#efad75"))
         p.setPen(outline("#8f5955", 2))
         p.drawRoundedRect(QRectF(x - 4, y - 9, 8, 21), 3, 3)
-    p.setPen(outline("#ffc28c", 3))
+    for i, y in enumerate((241, 264, 289, 316, 345)):
+        edge = 353 + 14 * i
+        p.setPen(outline("#472c42", 2))
+        p.setBrush(shade(y, y + 29, "#b87659", "#644050"))
+        p.drawRoundedRect(QRectF(-4, y, edge + 4, 31), 3, 3)
+        p.setPen(outline("#fab575", 1.3))
+        p.drawLine(0, y + 2, edge - 2, y + 2)
+        p.drawPoint(edge - 9, y + 8)
+        p.setPen(outline("#6638223a", 1.4))
+        for dx in (13, 73, 164, 286):
+            p.drawLine(dx + 6 * i, y + 11, dx + 6 * i + 42, y + 10)
+
+
+def _curtain(p, progress):
+    edge = 322 * (1 - ease(progress, 0, 1))
     for side in (0, 1):
         p.save()
         if side:
             p.translate(640, 0)
             p.scale(-1, 1)
-        p.setBrush(shade(0, 360, "#bd527b", "#633669"))
-        curtain = QPainterPath(QPointF(-4, -4))
-        curtain.lineTo(112, -4)
-        curtain.cubicTo(70, 27, 85, 121, 21, 190)
-        curtain.quadTo(57, 287, 51, 364)
-        curtain.lineTo(-4, 364)
-        p.drawPath(curtain)
-        p.setPen(outline("#833a65", 6))
-        p.drawArc(QRectF(-60, -83, 111, 286), -71 * 16, 90 * 16)
-        p.setPen(outline("#ffd691", 7))
-        p.drawLine(2, 192, 30, 185)
+        p.translate(edge, 0)
+        cloth = QPainterPath(QPointF(-324, 0))
+        cloth.lineTo(0, 0)
+        cloth.quadTo(-87 * progress, 173, 0, 360)
+        cloth.lineTo(-324, 360)
+        p.fillPath(cloth, shade(0, 360, "#3b4676", "#121d3d"))
+        p.strokePath(cloth, outline("#efbc7b", 2))
         p.restore()
 
 
-def _curtain(p, progress):
-    edge = 360 - 365 * ease(progress, 0, 1)
-    p.setPen(Qt.NoPen)
-    p.setBrush(QColor("#9c426b"))
-    if edge > 0:
-        p.drawRect(QRectF(0, 0, 640, edge))
-        p.setPen(outline("#89375a", 7))
-        for x in range(40, 640, 80):
-            p.drawLine(QPointF(x, 0), QPointF(x, edge))
-    p.setPen(outline("#ffc28c", 3))
-    for x in range(0, 641, 80):
-        p.drawEllipse(QPointF(x, edge), 44, 24)
-
-
-def _basin(p, rise, has_hat, knocked):
-    p.setPen(outline("#45456a", 3))
-    p.setBrush(shade(186, 242, "#efb184", "#ac5461"))
-    p.drawRoundedRect(QRectF(362, 189, 182, 56), 28, 28)
-    p.setBrush(QColor("#fff1c5"))
-    p.drawEllipse(QPointF(453, 192), 93, 21)
-    p.setBrush(QColor("#79c9d7"))
-    p.drawEllipse(QPointF(453, 193), 85, 15)
+def _basin(p, rise, has_hat):
+    basin(p, rise)
     if rise:
         p.save()
-        p.setClipRect(QRectF(320, 40, 268, 161), Qt.IntersectClip)
-        p.translate(454, 260 - 100 * rise)
-        p.scale(.76, .76)
+        p.setClipRect(QRectF(320, 40, 268, 162), Qt.IntersectClip)
+        p.translate(450, 253 - 89 * rise)
+        p.scale(.62, .62)
         paint_whale(p, hat=has_hat)
         p.restore()
-    else:
-        for x, y, r in ((423, 179, 11), (444, 160, 6), (467, 142, 14)):
-            _bubble(p, x, y, r)
-    p.setPen(outline("#ffdea6", 4))
-    p.drawArc(QRectF(374, 204, 159, 27), 201 * 16, 138 * 16)
-    if knocked:
-        _bubble(p, 476, 279, 17)
-        _bubble(p, 510, 261, 10)
-
-
-def _bubble(p, x, y, r):
-    p.setPen(outline("#e6feff", 2))
-    p.setBrush(QColor(97, 210, 244, 118))
-    p.drawEllipse(QPointF(x, y), r, r)
-    p.setPen(outline("#ffffff", 3))
-    p.drawArc(QRectF(x - .72 * r, y - .72 * r, 1.44 * r, 1.44 * r), 102 * 16, 48 * 16)
+        splash(p, 453, 202, rise)
 
 
 def _paper(p, complete, awake):
     p.save()
+    glow(p, 279, 313, 105, "#b106123d", 32)
     p.translate(282, 291)
     p.rotate(-5)
     p.setPen(outline("#d9ad87", 2))
@@ -162,9 +152,16 @@ class Stage(QWidget):
         self.used_knock = False
         self.step = 0
         self.knocked = False
-        self.setMinimumSize(336, 189)
-        frame = next(FISH.glob(f"*/{IDLE}/f_0001.webp"), None)
-        self.pet = QPixmap(str(frame)) if frame else QPixmap()
+        self.setMinimumSize(384, 216)
+        self.setMouseTracking(True)
+        self.hovered = None
+        self.poses = {}
+        for name in (IDLE, WAVE):
+            folder = next(FISH.glob(f"*/{name}"), None)
+            if folder:
+                self.poses[name] = folder
+        self.pet = QPixmap()
+        self.frame = None
         self.motion = QVariantAnimation(self)
         self.motion.setStartValue(0.)
         self.motion.setEndValue(1.)
@@ -179,7 +176,9 @@ class Stage(QWidget):
         self.step = step
         if step == 0:
             self.used_knock = False
-        self.motion.setDuration((2500 if self.second else 1700) if step == 3 else 500)
+        self.motion.setDuration((620, 760, 840, 3400 if self.second else 2200)[step])
+        self.hovered = None
+        self.unsetCursor()
         if self.isVisible():
             self.motion.start()
         self.changed.emit()
@@ -204,14 +203,36 @@ class Stage(QWidget):
     def targets(self):
         return (LIGHT, BASIN, TRAIL) if self.second else (MOON, BASIN, SKETCH)
 
-    def mousePressEvent(self, event):
-        if event.button() != Qt.LeftButton or self.step == 3:
-            return
+    def hit(self, position):
+        if self.step == 3:
+            return None
         center = QPointF(self.width() / 2, self.height() / 2)
-        point = (event.position() - center) / self.scale + QPointF(320, 180)
-        if self.step == 1 and WATER.contains(point):
+        point = (position - center) / self.scale + QPointF(320, 180)
+        if self.step == 1 and self.knows_knock and WATER.contains(point):
+            return WATER
+        target = self.targets[self.step]
+        return target if target.contains(point) else None
+
+    def mouseMoveEvent(self, event):
+        target = self.hit(event.position())
+        if target != self.hovered:
+            self.hovered = target
+            self.setCursor(Qt.PointingHandCursor if target else Qt.ArrowCursor)
+            self.update()
+
+    def leaveEvent(self, event):
+        self.hovered = None
+        self.unsetCursor()
+        self.update()
+        super().leaveEvent(event)
+
+    def mousePressEvent(self, event):
+        if event.button() != Qt.LeftButton:
+            return
+        target = self.hit(event.position())
+        if target == WATER:
             self.knock()
-        elif self.targets[self.step].contains(point):
+        elif target:
             self.advance()
 
     def mouseDoubleClickEvent(self, event):
@@ -233,27 +254,61 @@ class Stage(QWidget):
             p.translate(self.width() / 2, self.height() / 2)
             p.scale(self.scale, self.scale)
             p.translate(-320, -180)
-            mask = QPainterPath()
-            mask.addRoundedRect(QRectF(0, 0, 640, 360), 12, 12)
-            p.setClipPath(mask)
+            p.setClipRect(QRectF(0, 0, 640, 360))
             if self.second:
                 paint_fog(p, self)
             else:
-                _backdrop(p, self.step == 3 and self.motion.currentValue() >= .9)
+                _backdrop(p, ease(self.motion.currentValue(), .53, 1) if self.step == 3 else 0)
                 self.paint_cast(p)
             if self.step < 3:
-                p.setBrush(Qt.NoBrush)
-                target = outline("#fffbd9", 2)
-                target.setDashPattern([2, 4])
-                p.setPen(target)
-                p.drawRoundedRect(self.targets[self.step], 28, 28)
-            _curtain(p, 1 if self.step else self.motion.currentValue())
+                self.paint_hint(p)
+            if self.step == 0 and self.motion.currentValue() < 1:
+                _curtain(p, self.motion.currentValue())
+
+    def paint_hint(self, p):
+        if self.step == 1 and self.knows_knock:
+            ripples(p, 480, 300, 91, "#fff4c3")
+            if self.knocked:
+                bubble(p, 480, 282, 12)
+                glint(p, 480, 282, 7)
+        target = self.targets[self.step]
+        x, y = {0: (235, 79) if self.second else (177, 89), 1: (505, 174),
+                2: (316, 286) if self.second else (347, 253)}[self.step]
+        if self.hovered:
+            center = self.hovered.center()
+            glow(p, center.x(), center.y(), self.hovered.width() * .68, "#62fff3ad",
+                 self.hovered.height() * .72)
+        r = 11 if self.hovered == target else 8
+        glow(p, x, y, 26, "#ecffab3f")
+        glint(p, x, y, r)
+        glint(p, x + 10, y - 8, r * .46)
+
+    def paint_pet(self, p, x, y, size):
+        if not self.poses:
+            glow(p, x, y - 23, 53, "#99ffb053")
+            sparkle(p, x, y - 23, 22)
+            return
+        t = self.motion.currentValue()
+        if self.step == 3 and WAVE in self.poses:
+            name, frame = WAVE, 1 + round(83 * ease(t, .31, .92))
+        else:
+            name = IDLE if IDLE in self.poses else WAVE
+            start, stop = ((127, 151), (151, 169), (169, 193), (193, 217))[self.step]
+            frame = round(start + (stop - start) * t)
+        if self.frame != (name, frame):
+            self.frame = name, frame
+            self.pet = QPixmap(str(self.poses[name] / f"f_{frame:04}.webp"))
+            if self.pet.isNull():
+                self.pet = QPixmap(str(self.poses[name] / "f_0001.webp"))
+        p.drawPixmap(QRectF(x - 320 * size, y - 330 * size, 640 * size, 360 * size),
+                     self.pet, QRectF(self.pet.rect()))
 
     def paint_cast(self, p):
         t = self.motion.currentValue()
         end = self.step == 3
         returned = self.step == 0 or (end and t >= .9)
         p.save()
+        glow(p, 166, 133, 106, "#aeffba5e")
         p.translate(166, 120)
         p.scale(.74, .74)
         if end:
@@ -263,18 +318,15 @@ class Stage(QWidget):
             sparkle(p, 100, -59, 28)
         p.restore()
         rise = ease(t, 0, .8) if self.step == 2 else float(end)
-        _basin(p, rise, self.hat and returned, self.knocked)
-        if self.step == 1 and self.knows_knock:
-            p.setPen(outline("#fffcd5", 2))
-            for r in (30, 50, 72):
-                p.drawEllipse(QPointF(480, 302), r, r * .2)
-        if not self.pet.isNull():
-            p.drawPixmap(QRectF(-58, 144, 353, 198), self.pet, QRectF(self.pet.rect()))
-        else:
-            # Old caches can still stage the scene with a tiny footlight.
-            sparkle(p, 122, 279, 35)
-        if not end:
+        _basin(p, rise, self.hat and returned)
+        glow(p, 110, 312, 79, "#c21b162d", 12)
+        self.paint_pet(p, 110, 314, .55)
+        if not end or t < .23:
+            p.save()
+            if end:
+                p.setOpacity(1 - ease(t, .01, .23))
             _paper(p, self.drawing == "complete", False)
+            p.restore()
 
         drop = ease(t, 0, 1) if self.step == 1 else 1
         home = ease(t, .25, .9) if end else 0
@@ -284,7 +336,7 @@ class Stage(QWidget):
             # Swim up beside the moon, then across the tips above its eyes.
             x += 35 * sin(pi * home)
             fx = 282 - 125 * ease(t, .36, .80) + 108 * ease(t, .81, .95)
-            fy = 291 - 207 * ease(t, .03, .53) + 176 * ease(t, .9, 1)
+            fy = 291 - 207 * ease(t, .03, .53) + 116 * ease(t, .86, 1)
             if not returned:
                 p.setPen(outline("#fff9bc", 2))
                 p.drawLine(QPointF(fx + 40, fy), QPointF(x, y + 13))
@@ -303,12 +355,11 @@ class Stage(QWidget):
                 p.translate(100 * (1 - rise), 18 * (1 - rise))
                 p.scale(rise, rise)
                 if self.hat:
-                    p.translate(0, 16)
-                    p.rotate(180 * rise)
-                    p.scale(.73, .73)
-                    paint_hat(p, marked=not self.shoes)
+                    p.translate(0, 18)
+                    p.rotate(180 * (1 - rise))
+                    paint_boat(p)
                 else:
-                    _bubble(p, 0, 0, 35)
+                    bubble(p, 0, 0, 35)
                 p.restore()
             _lost_item(p, self.shoes)
             p.restore()
@@ -318,35 +369,54 @@ class Theater(QDialog):
     def __init__(self, received: frozenset, knows_knock: bool, drawing: str, parent=None,
                  *, lamp="", second=False):
         super().__init__(parent, Qt.Dialog | Qt.WindowStaysOnTopHint)
-        self.resize(668, 478)
+        self.setObjectName("theater")
+        self.setStyleSheet(PLAYBILL)
+        self.resize(688, 528)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(14, 14, 14, 12)
-        layout.setSpacing(10)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
         self.stage = Stage(received, knows_knock, drawing, lamp)
         layout.addWidget(self.stage, 1)
-        self.line = QLabel(wordWrap=True, alignment=Qt.AlignCenter)
-        layout.addWidget(self.line)
-        # Leave room for the longer closing lines even at the smallest stage size.
-        self.line.ensurePolished()
-        self.line.setMinimumHeight(2 * self.line.fontMetrics().height())
-        actions = QHBoxLayout()
+        panel = QVBoxLayout()
+        panel.setContentsMargins(24, 6, 24, 19)
+        panel.setSpacing(3)
+        layout.addLayout(panel)
+        title = QHBoxLayout()
+        self.act = QLabel(objectName="act")
+        title.addWidget(self.act)
+        title.addStretch()
         self.switch = QPushButton(objectName="quiet")
         self.switch.clicked.connect(lambda: self.change_act(not self.stage.second))
-        actions.addWidget(self.switch)
+        title.addWidget(self.switch)
+        panel.addLayout(title)
+        self.line = QLabel(wordWrap=True, alignment=Qt.AlignLeft | Qt.AlignVCenter)
+        panel.addWidget(self.line)
+        self.line.ensurePolished()
+        # A wrapped line and the optional knock/chat button must not move the stage.
+        self.line.setMinimumHeight(2 * self.line.fontMetrics().height())
+        panel.addSpacing(8)
+        actions = QHBoxLayout()
+        actions.setSpacing(10)
         self.knock = QPushButton("敲敲水面")
         self.knock.clicked.connect(self.stage.knock)
-        actions.addWidget(self.knock)
         self.to_chat = StoryButton(self, self.recap, result=QDialog.Accepted)
-        actions.addWidget(self.to_chat)
-        actions.addStretch()
-        close = QPushButton("合上小剧场")
+        close = QPushButton("合上小剧场", objectName="quiet")
         close.clicked.connect(self.reject)
         actions.addWidget(close)
+        actions.addStretch()
+        actions.addWidget(self.knock)
+        actions.addWidget(self.to_chat)
         self.next_button = QPushButton(objectName="primary")
         self.next_button.setDefault(True)
         self.next_button.clicked.connect(self.stage.advance)
         actions.addWidget(self.next_button)
-        layout.addLayout(actions)
+        panel.addLayout(actions)
+        for button in self.findChildren(QPushButton):
+            button.setCursor(Qt.PointingHandCursor)
+        self.setTabOrder(self.switch, close)
+        self.setTabOrder(close, self.knock)
+        self.setTabOrder(self.knock, self.to_chat)
+        self.setTabOrder(self.to_chat, self.next_button)
         self.stage.changed.connect(self.cue)
         self.stage.motion.finished.connect(self.cue)
         self.change_act(second)
@@ -354,9 +424,10 @@ class Theater(QDialog):
     def change_act(self, second):
         self.stage.second = second
         self.setWindowTitle("第二幕 · 雾里那一盏" if second else "退潮以后 · 谁把月亮晾起来了")
+        self.act.setText("第二幕   ·   雾里那一盏" if second else "第一幕   ·   谁把月亮晾起来了")
         self.switch.setText("回第一幕" if second else "去第二幕")
         self.switch.setToolTip("谁把月亮晾起来了" if second else "雾里那一盏")
-        self.stage.setAccessibleName("小鱼灯、水盆和航线" if second else "月亮、鲸鱼的水盆和小鱼画稿")
+        self.stage.setAccessibleName("引航灯、水盆和航线" if second else "月亮、鲸鱼的水盆和小鱼画稿")
         self.stage.go_to(0)
         self.next_button.setFocus()
 
@@ -388,6 +459,7 @@ class Theater(QDialog):
         stage = self.stage
         line, action = fog_cue(stage) if stage.second else self.first_cue()
         self.line.setText(line)
+        self.stage.setAccessibleDescription(line)
         if stage.step == 2 and self.knock.hasFocus():
             self.next_button.setFocus()
         self.knock.setVisible(stage.step == 1 and stage.knows_knock)

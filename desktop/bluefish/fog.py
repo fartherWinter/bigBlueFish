@@ -3,20 +3,27 @@
 from math import pi, sin
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QPainterPath, QRadialGradient
+from PySide6.QtGui import QColor, QLinearGradient, QPainterPath, QPolygonF
 
 from .diving import paint_fish
+from .harbor import basin, bubble, glint, glow, harbor, ripples, splash
 from .lantern import NAMES, paint_lantern
-from .painting import ease, outline, shade, sparkle, star
-from .postcards import paint_hat, paint_whale
+from .painting import ease, heart, outline, shade, star
+from .postcards import paint_whale
 
-LIGHT = QRectF(124, 46, 112, 147)
-TRAIL = QRectF(142, 244, 252, 89)
+LIGHT = QRectF(137, 49, 108, 133)
+TRAIL = QRectF(169, 254, 247, 86)
 GUIDE = {
     "star": "一颗纸星",
     "hat": "纸帽翻成的小船",
     "partial": "还没画完尾巴的小鱼",
     "complete": "珊瑚尾小鱼",
+}
+ENDING = {
+    "star": "天上也亮起了一条小鲸鱼",
+    "hat": "一船的灯火慢慢升上了天空",
+    "partial": "月光给小鱼画了一条长长的尾巴",
+    "complete": "整群小鱼都来送它了",
 }
 
 
@@ -30,168 +37,278 @@ def fog_cue(stage):
         return f"水盆里冒泡泡了！点点水盆{hint}。", "点水盆"
     if stage.step == 2:
         reply = "它听懂暗号了！" if stage.used_knock else "小鲸鱼探出头了！"
-        return f"{reply}点亮这条航线，让{GUIDE[stage.lamp]}带路。", "点亮航线"
+        return f"{reply}点亮航线，让{GUIDE[stage.lamp]}带路。", "点亮航线"
     if stage.motion.currentValue() < 1:
-        return "深深：看，雾散了。沿着这些小星星游过来吧！", "再演一次"
-    return "小鲸鱼到家了。深深：明天起雾的话，我还把灯留在这里。", "再演一次"
+        return "深深：再近一点……这里，灯还亮着呢。", "再演一次"
+    return f"小鲸鱼到家了。深深：看，{ENDING[stage.lamp]}！", "再演一次"
 
 
 def fog_recap(stage):
     action = "敲了两下水面，小鲸鱼听懂了暗号" if stage.used_knock else "点了点水盆，小鲸鱼探出了头"
-    return f"在《雾里那一盏》里，我点亮了{NAMES[stage.lamp]}灯，{action}。{GUIDE[stage.lamp]}带它穿过雾，回到了灯下。"
+    return (f"在《雾里那一盏》里，我点亮了{NAMES[stage.lamp]}灯，{action}。"
+            f"{GUIDE[stage.lamp]}带它回到灯下，{ENDING[stage.lamp]}。")
 
 
-def _coast(p, light, home):
-    p.fillRect(0, 0, 640, 210, shade(0, 210, "#132344", "#647dae"))
-    for i in range(54):
-        r = 1 + i % 3 * .48
-        p.setBrush(QColor("#e1f4ff"))
-        p.setPen(Qt.NoPen)
-        p.drawEllipse(QPointF(17 + i * 149 % 610, 20 + i * 79 % 137), r, r)
-    for x, y in ((78, 72), (253, 82), (345, 41), (490, 72), (577, 103)):
-        sparkle(p, x, y, 5)
-    halo = QRadialGradient(408, 86, 80)
-    halo.setColorAt(0, QColor("#ffeac4"))
-    halo.setColorAt(1, QColor(255, 240, 187, 0))
-    p.setBrush(halo)
-    p.drawEllipse(QPointF(408, 86), 80, 80)
-    p.setBrush(QColor("#fff3c7"))
-    p.drawEllipse(QPointF(408, 86), 34, 34)
-    for x, y, w in ((-20, 161, 210), (260, 184, 160), (400, 168, 100), (533, 155, 180)):
-        p.setBrush(QColor("#334979"))
-        p.drawEllipse(QRectF(x, y, w, 106))
-    p.fillRect(0, 205, 640, 155, shade(205, 360, "#418ca7", "#102e52"))
-    for i in range(72):
-        x, y = i * 157 % 626, 209 + i * 83 % 146
-        p.setPen(outline("#6ba5be", 1.4))
-        p.drawLine(x, y, x + 6 + i % 26, y)
+def _mist(p, cleared):
+    if cleared >= 1:
+        return
     p.save()
-    p.setOpacity(.93 - .33 * light - .6 * home)
-    mist = QRadialGradient(0, 0, 1)
-    mist.setColorAt(0, QColor(219, 242, 255, 188))
-    mist.setColorAt(1, QColor(205, 229, 242, 0))
-    for i in range(22):
-        x = -33 + i * 37 + (65 * light + 70 * home) * (-1 if i < 6 else 1)
-        y = 171 + 29 * sin(i * 1.7)
-        p.save()
-        p.translate(x, y)
-        p.scale(141, 53 + i % 4 * 10)
-        p.setPen(Qt.NoPen)
-        p.setBrush(mist)
-        p.drawEllipse(QPointF(), 1, 1)
-        p.restore()
+    p.setOpacity(1 - cleared)
+    for i in range(12):
+        x = 50 * i + (1 if i > 5 else -1) * 180 * cleared
+        y = 154 + 23 * sin(i * 1.7)
+        glow(p, x, y, 220, "#96bad7fd", 49 + i % 4 * 8)
+        glow(p, x + 45, 203 + 12 * sin(i), 169, "#99cae9ff", 22)
     p.restore()
 
 
 def _pier(p, stage, light, home):
-    wood = outline("#352e51", 3)
-    p.setPen(wood)
-    p.setBrush(shade(237, 344, "#af755e", "#533f5d"))
-    for x in (19, 129):
-        p.drawRoundedRect(QRectF(x, 235, 18, 109), 7, 7)
-    p.setBrush(QColor("#ac6a56"))
-    p.drawRoundedRect(QRectF(82, 26, 14, 220), 4, 4)
-    p.drawRoundedRect(QRectF(58, 26, 148, 13), 6, 6)
-    p.setBrush(shade(242, 266, "#f3b783", "#a96561"))
-    p.drawRoundedRect(QRectF(-20, 240, 181, 24), 6, 6)
-    p.setPen(outline("#ffcd8f", 3))
-    p.drawLine(180, 40, 180, 69)
     p.save()
-    p.translate(180, 65)
-    p.rotate(8 * sin(pi * light) + 7 * sin(3 * pi * home))
-    p.translate(0, 54)
-    p.scale(.88, .88)
-    paint_lantern(p, stage.lamp, light > .15)
+    wood = outline("#1e1b39", 2)
+    for x in (16, 127):
+        ripples(p, x + 11, 340, 55, "#9b7db6dc")
+        p.setPen(wood)
+        p.setBrush(shade(278, 348, "#32213b", "#161935"))
+        p.drawRoundedRect(QRectF(x, 272, 22, 72), 4, 4)
+        p.setPen(outline("#65506c", 2))
+        for y in (300, 304, 308):
+            p.drawLine(x, y, x + 21, y + 1)
+    p.setPen(wood)
+    p.setBrush(shade(234, 281, "#ca8160", "#523952"))
+    p.drawRoundedRect(QRectF(-12, 268, 188, 21), 3, 3)
+    for i in range(4):
+        y = 234 + 10 * i
+        end = 149 + 8 * i
+        p.setBrush(shade(y, y + 12, "#d58d64", "#794658"))
+        p.drawRoundedRect(QRectF(-10, y, end + 10, 11), 2, 2)
+        p.setPen(outline("#81ffcd86", 1))
+        p.drawLine(0, y + 1, end - 2, y + 1)
+        p.drawLine(end - 34, y + 5, end - 12, y + 5)
+        p.setPen(wood)
+        p.drawPoint(end - 7, y + 5)
+    p.setBrush(shade(0, 247, "#593750", "#382440"))
+    p.drawRoundedRect(QRectF(10, -4, 19, 262), 4, 4)
+    p.setPen(outline("#36233d", 13))
+    p.drawLine(18, 86, 81, 26)
+    p.setPen(outline("#9d6052", 2))
+    p.drawLine(29, 77, 87, 21)
+    p.drawLine(27, 0, 27, 251)
+    p.setPen(wood)
+    p.setBrush(shade(15, 31, "#ae735b", "#482c47"))
+    p.drawRoundedRect(QRectF(-4, 15, 222, 15), 4, 4)
+    for x in (19, 191):
+        p.setPen(outline("#cf956b", 2))
+        for d in (-6, -2, 2, 6):
+            p.drawLine(x + d - 2, 14, x + d, 31)
+    p.translate(191, 31)
+    p.rotate(7 * sin(2 * pi * light) + 4 * sin(3 * pi * home))
+    p.setPen(outline("#f6c686", 2))
+    p.drawLine(0, 0, 0, 25)
+    p.translate(0, 81)
+    p.scale(.94, .94)
+    if light < 1:
+        paint_lantern(p, stage.lamp, False)
+    if light:
+        p.setOpacity(light)
+        paint_lantern(p, stage.lamp)
     p.restore()
-    if not stage.pet.isNull():
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(49, 41, 73, 110))
-        p.drawEllipse(QPointF(69, 241), 36, 5)
-        p.drawPixmap(QRectF(-80, 87, 297, 168), stage.pet, QRectF(stage.pet.rect()))
+    glow(p, 81, 262, 72, "#c61e142d", 10)
     if light:
         p.save()
         p.setOpacity(light)
-        p.setPen(outline("#ffdb96", 2))
-        for i in range(5):
-            y = 211 + 6 * i
-            p.drawLine(155 + 4 * i, y, 205 - 4 * i, y)
+        glow(p, 151, 253, 108, "#96ffad67", 47)
+        for i in range(21):
+            x, y = 196 + 13 * sin(i * 1.27), 202 + 4 * i
+            glow(p, x, y, 18 + 9 * sin(i), "#c0ffbf60", 2)
+        p.restore()
+    stage.paint_pet(p, 80, 265, .6)
+
+
+def _whale(p, stage, rise, home):
+    drift = ease(home, .03, .66)
+    if drift < 1:
+        p.save()
+        p.translate(196 * drift, 39 * drift)
+        p.setOpacity(1 - drift)
+        basin(p, rise)
+        p.restore()
+    if not rise:
+        return
+    x = 449 - 166 * home
+    y = 248 - 82 * rise - 12 * sin(pi * rise) + 76 * home - 48 * sin(2 * pi * home)
+    p.save()
+    if home < .12:
+        p.setClipRect(QRectF(300, 20, 300, 182), Qt.IntersectClip)
+    if home > .42:
+        glow(p, x, 283, 130, "#b4192550", 22)
+        ripples(p, x, 275, 115, "#ade5fffa")
+        surface = QPainterPath(QPointF(150, 20))
+        surface.lineTo(600, 20)
+        surface.lineTo(600, 274)
+        for i in range(9):
+            surface.quadTo(575 - 50 * i, 266 if i % 2 else 282, 550 - 50 * i, 274)
+        p.setClipPath(surface, Qt.IntersectClip)
+    p.translate(x, y)
+    p.rotate(13 * sin(2 * pi * home) - 4 * sin(pi * rise))
+    size = .57 + .25 * home
+    p.scale(size, size)
+    paint_whale(p, hat=False)
+    if stage.used_knock:
+        for dx, dy in ((-56, -101), (-22, -126)):
+            bubble(p, dx, dy, 14)
+            glint(p, dx, dy, 9)
+    p.restore()
+    if home > .48:
+        glow(p, x - 12, 274, 95, "#a678dcff", 9)
+        ripples(p, x - 8, 273, 98)
+    splash(p, 453, 204, rise)
+    splash(p, 320, 280, ease(home, .39, .96))
+
+
+def _constellation(p, t):
+    stars = ((253, 85), (265, 58), (291, 43), (324, 47), (362, 73), (381, 69),
+             (368, 55), (364, 36), (395, 50), (420, 25), (415, 52), (398, 64),
+             (379, 96), (337, 115), (295, 115), (266, 104), (253, 85))
+    shape = QPainterPath(QPointF(*stars[0]))
+    for i, point in enumerate(stars[1:]):
+        if i / 16 >= t:
+            break
+        shape.lineTo(QPointF(*stars[i]) + (QPointF(*point) - QPointF(*stars[i])) * min(1, t * 16 - i))
+    glow(p, 328, 72, 127, "#5771c8fe", 67)
+    p.strokePath(shape, outline("#affff1ad", 1.2))
+    if t > .96:
+        p.fillPath(shape, shade(31, 113, "#2965bbff", "#776dddfd"))
+        glint(p, 282, 80, 6)
+        p.setPen(outline("#fff8c9", 1.6))
+        p.drawArc(QRectF(275, 82, 15, 11), 218 * 16, 114 * 16)
+    for i, (x, y) in enumerate(stars[:-1]):
+        r = ease(t, i / 17, (i + 2) / 17)
+        glow(p, x, y, 13, QColor(255, 196, 83, round(172 * r)))
+        glint(p, x, y, (4 + i % 4) * r)
+
+
+def _sky_lights(p, t):
+    for i, (x, y, size) in enumerate(((343, 62, 1), (564, 28, .65), (230, 64, .42),
+                                     (394, 136, .38), (287, 120, .59), (622, 76, .38),
+                                     (422, 89, .55), (365, 158, .29), (531, 147, .27))):
+        lift = ease(t, i * .042, .6 + i * .05)
+        p.save()
+        p.translate(x + sin(i + t * pi) * 9, y + (201 - y) * (1 - lift))
+        p.rotate(9 * sin(i * 1.8 + t))
+        p.scale(size, size)
+        glow(p, 0, 0, 55, "#afff9d38")
+        p.setPen(outline("#ffdaa3", 1))
+        p.setBrush(shade(-18, 19, "#ff764d", "#ffef90"))
+        p.drawRoundedRect(QRectF(-13, -18, 26, 35), 7, 8)
+        p.fillRect(-7, 15, 14, 4, QColor("#ad493e"))
+        p.setPen(outline("#ffb357", 1.6))
+        for dx in (-8, 8):
+            p.drawLine(dx, -15, dx, 13)
+        glow(p, 0, 8, 20, "#fffdeb91")
+        glint(p, 0, 8, 7)
         p.restore()
 
 
-def _water(p, stage, rise, home):
-    p.setPen(outline("#323557", 3))
-    p.setBrush(shade(182, 245, "#e0a484", "#a44d6c"))
-    p.drawRoundedRect(QRectF(367, 187, 172, 55), 26, 26)
-    p.setBrush(QColor("#fff1cc"))
-    p.drawEllipse(QPointF(453, 190), 91, 19)
-    p.setBrush(QColor("#559db6"))
-    p.drawEllipse(QPointF(453, 192), 82, 14)
-    p.setBrush(Qt.NoBrush)
-    p.setPen(outline("#ffd7a2", 3))
-    p.drawArc(QRectF(382, 195, 143, 34), 202 * 16, 136 * 16)
-    if not rise:
-        p.setPen(outline("#dcfcff", 2))
-        p.setBrush(QColor(123, 228, 244, 120))
-        for x, y, r in ((426, 173, 8), (440, 149, 5), (466, 146, 15)):
-            p.drawEllipse(QPointF(x, y), r, r)
-    if stage.step == 1 and stage.knows_knock:
-        p.setBrush(Qt.NoBrush)
-        p.setPen(outline("#fff9c8", 2))
-        for r in (28, 52, 82):
-            p.drawEllipse(QPointF(480, 299), r, r * .24)
-        if stage.knocked:
-            sparkle(p, 480, 281, 14)
-    if not rise:
-        return
+def paint_boat(p):
+    p.setPen(Qt.NoPen)
+    for color, points in (
+        ("#ffe9cd", ((-38, -4), (0, -29), (37, -4))),
+        ("#ffab94", ((0, -29), (9, 0), (37, -4))),
+        ("#ff94aa", ((-46, -15), (0, 0), (43, -16), (28, 10), (-27, 10))),
+        ("#ffdae1", ((-46, -15), (0, 0), (-27, 10))),
+        ("#cb557d", ((43, -16), (5, 0), (28, 10))),
+    ):
+        p.setBrush(QColor(color))
+        p.drawPolygon(QPolygonF([QPointF(*xy) for xy in points]))
+    glow(p, 0, -14, 32, "#eaffac36")
+    glint(p, 0, -16, 11)
+    heart(p, 1, 2, .56)
+
+
+def _school(p, t):
+    for i, (x, y, size, angle) in enumerate(((416, 309, .29, 8), (491, 282, .38, -19),
+                                              (554, 233, .23, -27), (509, 334, .21, 6),
+                                              (593, 291, .32, 13), (456, 235, .18, -11))):
+        swim = ease(t, i * .065, .65 + i * .07)
+        x += (680 - x) * (1 - swim)
+        y -= 43 * sin(pi * swim)
+        p.save()
+        glow(p, x, y, 160 * size, "#7efda082", 87 * size)
+        ripples(p, x, y + 48 * size, 123 * size)
+        p.translate(x, y)
+        p.rotate(angle + 22 * sin(2 * pi * swim))
+        p.scale(size, size)
+        p.translate(-100, -56)
+        paint_fish(p, True, awake=True)
+        p.restore()
+
+
+def _tail(p, t):
     p.save()
-    if stage.step == 2:
-        p.setClipRect(QRectF(313, 58, 283, 140), Qt.IntersectClip)
-    x = 449 - 205 * home
-    y = 246 - 96 * rise + 63 * home - 28 * sin(2 * pi * home)
-    p.translate(x, y)
-    p.rotate(-10 * sin(3 * pi * home))
-    p.scale(.65, .65)
-    paint_whale(p, hat=False)
-    if stage.used_knock:
-        for x, y in ((77, -64), (120, -89)):
-            sparkle(p, x, y, 12)
+    p.translate(239, 312)
+    p.scale(t, 1)
+    for side in (-1, 1):
+        fin = QPainterPath(QPointF(0, 0))
+        tip = (336, -64) if side < 0 else (204, 16)
+        fin.cubicTo(57, 32 * side, 151, 1, *tip)
+        fin.cubicTo(129, 22 + side * 18, 86, side * 54, 0, 0)
+        trail = QLinearGradient(0, 0, tip[0], tip[1])
+        trail.setColorAt(0, QColor("#fff8a8"))
+        trail.setColorAt(.45, QColor("#cc6bfff4"))
+        trail.setColorAt(1, QColor("#1582bfff"))
+        p.fillPath(fin, trail)
+        for i in range(24):
+            point = fin.pointAtPercent(i / 24)
+            glint(p, point.x(), point.y(), 1 + i % 4)
     p.restore()
 
 
-def _guide(p, kind, progress):
+def _guide(p, kind, travel, end):
+    course = QPainterPath(QPointF(371, 276))
+    course.cubicTo(335, 332, 250, 288, 210, 312)
+    if end < 1:
+        p.save()
+        p.setOpacity(1 - end)
+        p.strokePath(course, outline("#98ffe3a2", 1))
+        for i in range(15):
+            point = course.pointAtPercent(i / 14)
+            x, y = point.x(), point.y()
+            glow(p, x, y, 13, "#beffb14f")
+            glint(p, x, y, 6 if i % 3 == 0 else 3)
+        p.restore()
+    if end:
+        p.save()
+        p.setOpacity(end)
+        {"star": _constellation, "hat": _sky_lights, "partial": _tail, "complete": _school}[kind](p, end)
+        p.restore()
+    point = course.pointAtPercent(travel)
     p.save()
-    p.translate(368 - 189 * progress, 278 + 14 * sin(pi * progress))
-    p.rotate(8 * sin(6 * pi * progress))
+    p.translate(point)
+    p.rotate(8 * sin(6 * pi * travel))
+    glow(p, 0, 4, 67, "#a6ffc05e", 36)
+    ripples(p, 0, 14, 57, "#baffdc94")
     if kind == "hat":
-        p.rotate(180)
-        p.scale(.56, .56)
-        paint_hat(p)
+        paint_boat(p)
     elif kind == "star":
-        star(p, 0, 0, 23)
+        star(p, 0, 0, 23, -11)
     else:
-        p.scale(.4, .4)
-        p.translate(-100, -56)
+        p.scale(.44, .44)
+        p.translate(-100 if kind == "complete" else -76, -56)
         paint_fish(p, kind == "complete", awake=True)
         if kind == "partial":
-            sparkle(p, 172, 56, 16)
+            glint(p, 145, 56, 18)
     p.restore()
 
 
 def paint_fog(p, stage):
     t = stage.motion.currentValue()
-    light = ease(t, 0, .9) if stage.step == 1 else float(stage.step > 1)
-    rise = ease(t, 0, .8) if stage.step == 2 else float(stage.step == 3)
-    home = ease(t, .12, .95) if stage.step == 3 else 0
-    _coast(p, light, home)
+    light = ease(t, 0, .85) if stage.step == 1 else float(stage.step > 1)
+    rise = ease(t, 0, .91) if stage.step == 2 else float(stage.step == 3)
+    run = t if stage.step == 3 else 0
+    home = ease(run, .09, .86)
+    p.drawImage(0, 0, harbor())
+    _mist(p, .24 * light + .76 * home)
     _pier(p, stage, light, home)
-    _water(p, stage, rise, home)
+    _whale(p, stage, rise, home)
     if stage.step >= 2:
-        course = QPainterPath(QPointF(176, 276))
-        course.quadTo(268, 321, 370, 274)
-        pen = outline("#ffe7a1", 3)
-        pen.setDashPattern([1, 4])
-        p.strokePath(course, pen)
-        for i in range(6):
-            point = course.pointAtPercent(i / 5)
-            sparkle(p, point.x(), point.y(), 4 + 6 * ease(home + i / 5, .86, 1))
-        _guide(p, stage.lamp, ease(t, 0, .8) if stage.step == 3 else 0)
+        _guide(p, stage.lamp, ease(run, 0, .68), ease(run, .54, 1))

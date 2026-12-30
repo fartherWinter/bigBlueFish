@@ -1,5 +1,6 @@
 import pytest
-from PySide6.QtCore import QAbstractAnimation, QPoint, Qt
+from PySide6.QtCore import QAbstractAnimation, QEvent, QPoint, Qt
+from PySide6.QtGui import QMouseEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QDialog
 
@@ -99,6 +100,38 @@ def test_basin_is_always_available_even_after_a_single_knock(show):
     assert "纸帽" in dialog.line.text() and "点上眼睛" in dialog.line.text()
 
 
+def test_hover_tracks_only_the_active_prop_on_a_letterboxed_stage(show, qt):
+    dialog = show(second=True)
+    stage = dialog.stage
+    stage.setFixedSize(960, 450)
+
+    def move(point):
+        event = QMouseEvent(QEvent.MouseMove, point, stage.mapToGlobal(point),
+                            Qt.NoButton, Qt.NoButton, Qt.NoModifier)
+        qt.sendEvent(stage, event)
+        return stage.cursor().shape()
+
+    assert move(QPoint(40, 149)) == Qt.ArrowCursor
+    assert move(QPoint(305, 149)) == Qt.PointingHandCursor
+    QTest.mouseClick(stage, Qt.LeftButton, pos=QPoint(305, 149))
+    assert move(QPoint(680, 375)) == Qt.ArrowCursor
+    assert move(QPoint(646, 240)) == Qt.PointingHandCursor
+
+
+def test_small_stage_stays_put_when_extra_actions_appear(show, qt):
+    dialog = show(knows_knock=True, lamp="partial", second=True)
+    dialog.resize(dialog.minimumSizeHint())
+    qt.processEvents()
+    original = dialog.stage.geometry()
+    for _ in range(3):
+        dialog.next_button.click()
+        dialog.stage.motion.setCurrentTime(dialog.stage.motion.duration())
+        qt.processEvents()
+        assert dialog.stage.geometry() == original
+        assert dialog.line.height() >= dialog.line.heightForWidth(dialog.line.width())
+        assert dialog.rect().contains(dialog.next_button.geometry())
+
+
 def test_keyboard_can_visit_the_fog_without_keepsakes_replay_and_return(show):
     dialog = show()
     motion = dialog.stage.motion
@@ -126,6 +159,22 @@ def test_keyboard_can_visit_the_fog_without_keepsakes_replay_and_return(show):
     dialog.switch.click()
     QTest.keyClick(dialog, Qt.Key_Escape)
     assert not dialog.isVisible() and motion.state() == QAbstractAnimation.Stopped
+
+
+def test_each_finale_changes_the_bay_beyond_the_lamp_and_guide(show):
+    bays = []
+    for lamp, detail in (("star", "天上"), ("hat", "灯火"), ("partial", "月光"), ("complete", "整群小鱼")):
+        dialog = show(lamp=lamp, second=True)
+        stage = dialog.stage
+        stage.setFixedSize(640, 360)
+        for _ in range(3):
+            dialog.next_button.click()
+        stage.motion.setCurrentTime(stage.motion.duration())
+        assert detail in dialog.line.text() and detail in dialog.to_chat.story
+        image = stage.grab().toImage()
+        bay = image.copy(image.width() // 2, 0, image.width() // 2, image.height())
+        assert not bay.isNull() and bay not in bays
+        bays.append(bay)
 
 
 @pytest.mark.parametrize("lamp,guide", [

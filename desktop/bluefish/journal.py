@@ -2,11 +2,12 @@
 
 from functools import partial
 
-from PySide6.QtCore import QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPixmap
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPixmap
 from PySide6.QtWidgets import (
     QButtonGroup,
     QDialog,
+    QFrame,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -17,8 +18,9 @@ from PySide6.QtWidgets import (
 )
 
 from .diving import paint_fish
+from .harbor import glint, glow, harbor
 from .lantern import NAMES, paint_lantern
-from .painting import outline, shade, sparkle
+from .painting import outline
 from .postcards import paint_hat, paint_moon, paint_whale
 
 NOTES = {
@@ -32,7 +34,7 @@ NOTES = {
 class LampPreview(QWidget):
     def __init__(self):
         super().__init__()
-        self.setFixedHeight(152)
+        self.setFixedHeight(164)
 
     def preview(self, kind, hung):
         self.kind = kind
@@ -43,38 +45,36 @@ class LampPreview(QWidget):
 
     def paintEvent(self, event):
         with QPainter(self) as p:
-            p.setRenderHint(QPainter.Antialiasing)
+            p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
             w = self.width()
-            sky = QPainterPath()
-            sky.addRoundedRect(QRectF(self.rect()), 14, 14)
-            p.setClipPath(sky)
-            p.fillPath(sky, shade(0, 119, "#142649", "#446788"))
-            p.fillRect(0, 119, w, 33, shade(119, 152, "#41889d", "#205572"))
-            for i in range(20):
-                x = (i * 97 + 17) % w
-                y = 125 + (i * 17) % 26
-                p.setPen(outline("#70b1bf", 1.5))
-                p.drawLine(x, y, x + 8 + i % 9, y)
+            p.fillRect(self.rect(), QColor("#0c1b41"))
+            p.save()
+            p.translate(w, -16)
+            p.scale(-.66, .66)
+            p.drawImage(0, 0, harbor())
+            p.restore()
+            veil = QLinearGradient(w - 425, 0, w - 85, 0)
+            veil.setColorAt(0, QColor("#0c1b41"))
+            veil.setColorAt(.45, QColor("#eb10244a"))
+            veil.setColorAt(1, QColor("#09142930"))
+            p.fillRect(self.rect(), veil)
             p.setPen(outline("#ffda86", 2))
             p.drawLine(w - 86, 0, w - 86, 23)
-            for i in range(28):
-                x, y = (i * 179 + 49) % w, (i * 43 + 12) % 115
-                if x > 230 or y < 16 or y > 101:
-                    sparkle(p, x, y, 2 + i % 3, "#ffeca6")
+            glint(p, 165, 37, 5)
+            glint(p, 173, 28, 2.6)
             p.save()
-            p.translate(w - 86, 69)
-            p.scale(.83, .83)
+            p.translate(w - 86, 74)
+            p.scale(.95, .95)
             paint_lantern(p, self.kind)
             p.restore()
-            p.setPen(outline("#ffe2a3", 2))
-            for y, stretch in ((124, 26), (130, 14), (137, 19), (143, 6)):
-                p.drawLine(w - 86 - stretch, y, w - 86 + stretch, y)
+            for y, stretch in ((139, 26), (145, 14), (152, 19), (158, 6)):
+                glow(p, w - 86, y, stretch, "#eeffdc86", 2)
             font = self.font()
-            for label, size, y, color in ((self.state, 12, 37, "#ffda96"),
-                                          (self.title, 24, 69, "#fffbe7"),
-                                          (NOTES[self.kind], 13, 94, "#dceef6")):
+            for label, size, y, color in (("潮汐手账", 28, 52, "#fff9e6"),
+                                          (f"{self.title}  ·  {self.state}", 15, 97, "#ffda96"),
+                                          (NOTES[self.kind], 13, 124, "#dceef6")):
                 font.setPixelSize(size)
-                font.setBold(size == 24)
+                font.setBold(size >= 15)
                 p.setFont(font)
                 p.setPen(QColor(color))
                 p.drawText(22, y, label)
@@ -109,17 +109,31 @@ class Journal(QDialog):
     def __init__(self, parent, has_hat, drawing, hung, save):
         super().__init__(parent, Qt.Dialog | Qt.WindowStaysOnTopHint)
         self.setWindowTitle("深深 · 潮汐手账")
+        self.setStyleSheet("""
+            QPushButton#mode {padding:5px 12px;}
+            QPushButton#keepsake {text-align:left; padding:6px 12px; border-radius:10px;}
+            QLabel#heading {font-size:16px;}
+            QLabel#subtle {font-size:13px;}
+        """)
         self.choice = None
-        self.body = QVBoxLayout(self)
-        self.body.setContentsMargins(18, 16, 18, 16)
-        self.body.setSpacing(12)
-        self.body.addWidget(QLabel("潮汐手账", objectName="heading"))
+        page = QVBoxLayout(self)
+        page.setContentsMargins(0, 0, 0, 0)
+        page.setSpacing(0)
+        self.preview = LampPreview()
+        page.addWidget(self.preview)
+        self.body = QVBoxLayout()
+        self.body.setContentsMargins(22, 16, 22, 18)
+        self.body.setSpacing(9)
+        page.addLayout(self.body)
         self.hung = hung
         self.save = save
-        self.preview = LampPreview()
-        self.body.addWidget(self.preview)
         controls = QHBoxLayout()
-        controls.setSpacing(4)
+        controls.setSpacing(8)
+        controls.addWidget(QLabel("灯罩", objectName="heading"))
+        shades = QFrame(objectName="modes")
+        options = QHBoxLayout(shades)
+        options.setContentsMargins(3, 3, 3, 3)
+        options.setSpacing(1)
         self.shades = QButtonGroup(self)
         for kind in ("star", "hat" if has_hat else "", drawing):
             if not kind:
@@ -129,7 +143,8 @@ class Journal(QDialog):
             option.setChecked(kind == (hung or "star"))
             option.clicked.connect(partial(self.select, kind))
             self.shades.addButton(option)
-            controls.addWidget(option)
+            options.addWidget(option)
+        controls.addWidget(shades)
         controls.addStretch()
         self.remove = QPushButton("收起", objectName="quiet")
         self.remove.setAutoDefault(False)
@@ -143,30 +158,48 @@ class Journal(QDialog):
         self.feedback = QLabel(objectName="subtle", wordWrap=True)
         self.body.addWidget(self.feedback)
         self.select(hung or "star")
-        self.note = QLabel("把第一架纸飞机寄出去，或是先去看看海底。", objectName="subtle", wordWrap=True)
+        self.body.addSpacing(6)
+        self.post = QHBoxLayout()
+        self.post.addWidget(QLabel("海边收藏", objectName="heading"))
+        self.post.addStretch()
+        self.body.addLayout(self.post)
+        self.note = QLabel("寄出一架纸飞机，明天来这里拆第一封回信。", objectName="subtle", wordWrap=True)
         self.body.addWidget(self.note)
         self.entries = QGridLayout()
         self.entries.setSpacing(8)
+        self.entries.setColumnStretch(0, 1)
+        self.entries.setColumnStretch(1, 1)
         self.body.addLayout(self.entries)
+        self.body.addStretch()
+        rule = QFrame(objectName="rule")
+        rule.setFixedHeight(1)
+        self.body.addWidget(rule)
+        self.body.addSpacing(3)
         self.actions = QHBoxLayout()
-        self.actions.addStretch()
-        close = QPushButton("合上手账")
+        self.actions.setSpacing(8)
+        close = QPushButton("合上手账", objectName="quiet")
         close.clicked.connect(self.reject)
         self.actions.addWidget(close)
+        self.actions.addStretch()
         self.body.addLayout(self.actions)
-        self.setMinimumWidth(440)
+        self.setMinimumWidth(468)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        for button in self.findChildren(QPushButton):
+            button.setCursor(Qt.PointingHandCursor)
 
     def select(self, kind):
         self.preview.preview(kind, self.hung)
-        self.remove.setVisible(bool(self.hung))
+        self.remove.setVisible(self.hung == kind)
         self.hang.setText("换这盏" if self.hung else "挂起来")
         self.hang.setVisible(self.hung != kind)
         if not self.hung:
-            self.feedback.setText("挂起一盏灯，在「接住流星」和第二幕里再见。")
+            self.feedback.setText("挂起后，「接住流星」和第二幕都会亮起这盏灯。")
         elif self.hung != kind:
-            self.feedback.setText(f"现在挂着{NAMES[self.hung]}灯。试好后点「换这盏」。")
+            self.feedback.setText(f"第二幕仍会用{NAMES[self.hung]}灯。点「换这盏」换成{NAMES[kind]}灯。")
         else:
-            self.feedback.setText("手动点播「接住流星」时，留意深深身边的灯。")
+            self.feedback.setText("这盏灯会在第二幕和手动点播的「接住流星」里亮起。")
 
     def apply_lamp(self, kind):
         if not self.save(kind):
@@ -180,16 +213,24 @@ class Journal(QDialog):
         self.accept()
 
     def add_entry(self, kind, title, callback):
-        self.note.setText("点一件收好的小东西，回到那天的海边。")
-        button = QPushButton(_souvenir(kind), title)
+        self.note.hide()
+        button = QPushButton(_souvenir(kind), title, objectName="keepsake")
         button.setIconSize(QSize(48, 36))
         button.clicked.connect(partial(self._choose, callback))
         self.entries.addWidget(button, *divmod(self.entries.count(), 2))
 
-    def add_action(self, title, callback):
-        button = QPushButton(title)
+    def add_action(self, title, callback, *, primary=False):
+        button = QPushButton(title, objectName="primary" if primary else "")
         button.clicked.connect(partial(self._choose, callback))
-        self.actions.insertWidget(0, button)
+        self.actions.addWidget(button)
+
+    def mail_status(self, text, open_mail=None):
+        self.note.setText(text)
+        self.note.show()
+        if open_mail:
+            button = QPushButton("拆开回信")
+            button.clicked.connect(partial(self._choose, open_mail))
+            self.post.addWidget(button)
 
     def addresses(self, routes):
         button = QPushButton("寄一封信")
@@ -197,4 +238,4 @@ class Journal(QDialog):
         for title, callback in routes:
             menu.addAction(title, partial(self._choose, callback))
         button.setMenu(menu)
-        self.actions.insertWidget(0, button)
+        self.post.addWidget(button)

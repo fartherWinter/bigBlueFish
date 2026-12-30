@@ -3,9 +3,10 @@
 from math import pi, sin
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QPainter, QRadialGradient
+from PySide6.QtGui import QColor, QPainter, QPainterPath
 
 from .diving import paint_fish
+from .harbor import glint, glow
 from .painting import ease, outline, shade, sparkle, star
 from .postcards import paint_hat
 
@@ -17,35 +18,42 @@ def paint_lantern(p, kind, lit=True):
     p.save()
     p.setRenderHint(QPainter.Antialiasing)
     if lit:
-        glow = QRadialGradient(0, 0, 94)
-        glow.setColorAt(0, QColor("#fff5b3"))
-        glow.setColorAt(.52, QColor(255, 200, 96, 92))
-        glow.setColorAt(1, QColor(255, 193, 88, 0))
-        p.setBrush(glow)
-        p.setPen(Qt.NoPen)
-        p.drawEllipse(QPointF(), 94, 94)
-        for x, y, r in ((-54, -25, 7), (55, 19, 5), (38, -47, 4), (-36, 45, 4)):
-            sparkle(p, x, y, r)
-    rim = outline("#31395a", 3)
+        glow(p, 0, 0, 98, "#aaff9936")
+        glow(p, 0, 0, 70, "#d4ffde76")
+        for x, y, r in ((-54, -25, 6), (55, 19, 4), (38, -47, 4), (-36, 45, 3)):
+            glint(p, x, y, r)
+    rim = outline("#292747", 2)
     p.setBrush(Qt.NoBrush)
-    p.setPen(outline("#e2ac66", 4))
-    p.drawEllipse(QPointF(0, -50), 12, 12)
-    for dx in (-5, 0, 5):
-        p.drawLine(0, 42, dx, 61)
-    p.setBrush(QColor("#ff8e76"))
+    p.setPen(outline("#ffcb7e", 2.8))
+    p.drawEllipse(QPointF(0, -52), 9, 10)
+    for dx in range(-4, 5, 2):
+        p.setPen(outline("#ed674a" if dx else "#ffcd83", 2.4))
+        p.drawLine(0, 46, dx, 64 - abs(dx))
+    p.setBrush(QColor("#ffbf62"))
     p.setPen(rim)
-    p.drawEllipse(QPointF(0, 49), 5, 5)
-    glass = shade(-40, 40, "#fffce7", "#ffc373") if lit else shade(-40, 40, "#829abb", "#49628e")
-    p.setBrush(glass)
-    p.drawRoundedRect(QRectF(-44, -41, 88, 82), 32, 32)
-    p.setBrush(QColor("#428795"))
-    for top in (-45, 35):
-        p.drawRoundedRect(QRectF(-29, top, 58, 10), 5, 5)
-    p.setPen(outline("#ffedb8", 2))
-    p.drawLine(-17, -40, 17, -40)
-    p.drawLine(-17, 40, 17, 40)
+    p.drawEllipse(QPointF(0, 49), 4, 4)
+    paper = shade(-41, 41, "#ffaf54", "#f18140") if lit else shade(-41, 41, "#8aaace", "#36517e")
+    paper.setColorAt(.44, QColor("#fff9d9" if lit else "#a6cbe4"))
+    p.setBrush(paper)
+    p.setPen(outline("#ffe18d" if lit else "#c1e4f7", 1.6))
+    p.drawRoundedRect(QRectF(-46, -40, 92, 80), 35, 35)
+    for side in (-1, 1):
+        for x in (28, 40):
+            rib = QPainterPath(QPointF(side * 17, -37))
+            rib.cubicTo(side * x * 1.3, -24, side * x * 1.3, 24, side * 17, 37)
+            p.strokePath(rib, outline("#77974b28" if lit else "#55304365", 1.4))
+    for top in (-46, 36):
+        p.setPen(rim)
+        p.setBrush(shade(top, top + 10, "#3e6679", "#142743"))
+        p.drawRoundedRect(QRectF(-24, top, 48, 10), 3, 3)
+        p.setPen(outline("#f5bd71", 1.4))
+        p.drawLine(-22, top + 5, 22, top + 5)
+        for x in (-16, 0, 16):
+            glint(p, x, top + 5, 4)
     if not lit:
         p.setOpacity(.55 * p.opacity())
+    else:
+        glow(p, 0, 0, 41, "#fffefbd8")
     if kind == "star":
         star(p, 0, 1, 29, -9)
     elif kind == "hat":

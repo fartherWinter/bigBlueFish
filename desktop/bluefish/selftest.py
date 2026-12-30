@@ -44,14 +44,17 @@ def verify_stories(fish):
         play.knock.click()
         stage = play.stage
         stage.motion.setCurrentTime(stage.motion.duration())
-        if stage.step != 2 or stage.pet.isNull() or stage.grab().isNull():
+        # The stage decodes the current pose on its first paint, including offscreen.
+        if stage.step != 2 or stage.grab().isNull() or stage.pet.isNull():
             return False
+        pose = stage.pet.toImage()
         play.switch.click()
         for _ in range(3):
             play.next_button.click()
         stage.motion.setCurrentTime(stage.motion.duration())
         return (play.to_chat.isVisible() and "纸星灯" in play.to_chat.story
-                and "暗号" not in play.to_chat.story and not stage.grab().isNull())
+                and "暗号" not in play.to_chat.story and not stage.grab().isNull()
+                and not stage.pet.isNull() and stage.pet.toImage() != pose)
     finally:
         play.close()
         play.deleteLater()

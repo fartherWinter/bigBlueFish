@@ -157,8 +157,11 @@ def test_try_hang_replace_and_put_away(fish, visit):
     def replace(book):
         button(book, "小鱼").click()
         assert book.hang.text() == "换这盏" and fish.tides.lamp == "star"
+        assert "纸星灯" in book.feedback.text() and "试灯" in book.preview.accessibleName()
+        assert not book.remove.isVisible()
         book.hang.click()
         assert book.hang.isHidden() and book.remove.isVisible()
+        assert "已挂起" in book.preview.accessibleName()
 
     visit(replace)
     fish.settings.sync()
@@ -168,6 +171,20 @@ def test_try_hang_replace_and_put_away(fish, visit):
     assert visit().preview.kind == "complete"
     visit(lambda panel: panel.remove.click())
     assert not fish.settings.contains(LAMP) and fish.sprite.dive.saved == "complete"
+
+
+def test_mail_status_is_visible_alongside_existing_keepsakes(fish, visit, qt):
+    fish.settings.setValue(KNOWN, True)
+    assert fish.tides._save(PostOffice().send("sea", date.today() - timedelta(days=1)))
+
+    def inspect(book):
+        qt.processEvents()
+        assert book.entries.count() == 1 and book.note.isVisible() and "回信" in book.note.text()
+        assert button(book, "拆开回信").isVisible()
+        assert book.note.geometry().bottom() < button(book, "再敲敲海面").geometry().top()
+
+    visit(inspect)
+    assert fish.tides.mail.pending == "sea"
 
 
 def test_hat_loses_its_source_after_clearing_the_mail(fish, visit, monkeypatch):

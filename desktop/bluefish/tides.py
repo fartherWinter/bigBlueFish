@@ -182,17 +182,16 @@ class Tides:
         if dive.saved:
             title = "缺尾巴的小鱼" if dive.saved == "partial" else "珊瑚尾小鱼"
             book.add_entry(dive.saved, title, partial(dive.review, self.sprite))
-        book.add_action("雾里那一盏", partial(self.theater, second=True))
         book.add_action("看看海底", self.theater)
+        book.add_action("雾里那一盏", partial(self.theater, second=True), primary=True)
         if not self.mail:
-            book.note.setText("暂时读不懂信件，原信件已保留。")
+            book.mail_status("暂时读不懂信件，原信件已保留。")
         elif self.mail.pending:
             route = self.mail.pending
             if self.mail.ready(date.today()):
-                book.note.setText("有一封回信，等你拆开。")
-                book.add_action("拆开回信", partial(self.read, route, opening=True))
+                book.mail_status("有一封回信，等你拆开。", partial(self.read, route, opening=True))
             else:
-                book.note.setText(f"纸飞机正飞往{ADDRESSES[route]}，明天起可以拆信。")
+                book.mail_status(f"纸飞机正飞往{ADDRESSES[route]}，明天起可以拆信。")
         elif self.received != set(ROUTES):
             book.addresses([(label, partial(self.send, route))
                             for route, label in zip(ROUTES, ("寄给月亮", "寄到海底"))
