@@ -8,11 +8,54 @@ from PySide6.QtWidgets import QFileDialog, QMessageBox
 
 from bluefish.postoffice import PostOffice
 from bluefish.starbook import STARBOOK, StarBook, StarCard
+from bluefish.starindex import StarIndex
 from bluefish.theater import Theater
 from bluefish.tides import Tides
 
 FISH = StarCard((1, 2, 3), date(2026, 12, 1), True)
 SAIL = StarCard((1, 4, 0), date(2026, 12, 2), False)
+
+
+@pytest.mark.parametrize("action", ["click", "enter", "escape"])
+def test_starbook_index_keeps_original_page_numbers_and_draft(fish, qt, monkeypatch, action):
+    other = StarCard((4, 2, 0), date(2026, 12, 3), False)
+    assert fish.tides.album.save((FISH, SAIL, other))
+    record = fish.settings.value(STARBOOK)
+    book = StarBook(fish.tides.album, SAIL, fish.sprite)
+    book.setAttribute(Qt.WA_DontShowOnScreen)
+    book.show()
+
+    def choose(panel):
+        panel.setAttribute(Qt.WA_DontShowOnScreen)
+        panel.show()
+        grid = panel.grid
+        assert book.view.drift.state() == QTimeLine.Paused
+        assert grid.currentRow() == 1 and not panel.group.button(3).isEnabled()
+        panel.group.button(1).click()
+        qt.processEvents()
+        assert grid.item(1).isHidden() and grid.currentRow() == 0
+        assert "浪花星、薄荷星、珊瑚星" in grid.item(2).toolTip()
+        if action == "click":
+            QTest.mouseClick(grid.viewport(), Qt.LeftButton, pos=grid.visualItemRect(grid.item(2)).center())
+        else:
+            QTest.keyClick(grid, Qt.Key_Right)
+            assert grid.currentRow() == 2
+            QTest.keyClick(grid, Qt.Key_Return if action == "enter" else Qt.Key_Escape)
+        assert not panel.isVisible()
+        return panel.result()
+
+    monkeypatch.setattr(StarIndex, "exec", choose)
+    book.open_index()
+    assert book.view.drift.state() == QTimeLine.Running
+    if action == "escape":
+        assert book.view.card == SAIL and book.page.text() == "2 / 3"
+    else:
+        assert book.view.card == other and book.page.text() == "3 / 3"
+        assert "浪花星、薄荷星、珊瑚星" in book.to_chat.story
+        book.following.click()
+        assert book.view.card == FISH
+    assert fish.settings.value(STARBOOK) == record and not fish.chat.draft.toPlainText()
+    book.close()
 
 
 def fishing(fish):

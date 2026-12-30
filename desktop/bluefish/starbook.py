@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .starindex import StarIndex
 from .starprint import paint_card
 from .stars import NAMES, constellation, star_recap
 from .story_chat import StoryButton
@@ -124,6 +125,9 @@ class StarBook(QDialog):
         layout.setSpacing(10)
         heading = QHBoxLayout()
         heading.addWidget(QLabel("潮汐星图册", objectName="heading"))
+        self.browse = QPushButton("星图目录")
+        self.browse.clicked.connect(self.open_index)
+        heading.addWidget(self.browse)
         heading.addStretch()
         self.previous = QPushButton("上一张", objectName="quiet")
         self.previous.clicked.connect(lambda: self.turn(-1))
@@ -159,6 +163,15 @@ class StarBook(QDialog):
         QShortcut(Qt.Key_Right, self, activated=lambda: self.turn(1))
         self.index = album.cards.index(card) if card else 0
         self.turn(0)
+
+    def open_index(self):
+        panel = StarIndex(self.album.cards, self.index, self)
+        self.view.drift.setPaused(True)
+        if panel.exec():
+            self.index = panel.grid.currentRow()
+            self.turn(0)
+        panel.deleteLater()
+        self.view.drift.setPaused(False)
 
     def turn(self, step):
         count = len(self.album.cards)

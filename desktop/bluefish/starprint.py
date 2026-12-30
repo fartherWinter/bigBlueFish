@@ -5,7 +5,7 @@ from math import sin, tau
 from random import Random
 
 from PySide6.QtCore import QPointF, Qt
-from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath
+from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPixmap
 
 from .harbor import glint, glow, ripples
 from .painting import outline, shade, star
@@ -116,10 +116,9 @@ def _postmark(p, day):
     p.restore()
 
 
-def paint_card(p, card, seconds=0.):
+def _sky(p, card, phase):
     p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
     p.drawImage(0, 0, _shore(card.name))
-    phase = seconds / 12
     p.save()
     p.translate(493, 128)
     p.scale(1.21, 1.21)
@@ -132,6 +131,34 @@ def paint_card(p, card, seconds=0.):
         glint(p, x, y, 31 + 3 * wave)
         star(p, x, y, 20, 8 * wave, color=COLORS[i])
     p.restore()
+
+
+def thumbnail(card):
+    image = QPixmap(400, 344)
+    image.setDevicePixelRatio(2)
+    image.fill(Qt.transparent)
+    with QPainter(image) as p:
+        p.setRenderHint(QPainter.Antialiasing)
+        shape = QPainterPath()
+        shape.addRoundedRect(0, 0, 200, 172, 9, 9)
+        p.setClipPath(shape)
+        p.scale(200 / 480, 200 / 480)
+        p.translate(-240, 0)
+        _sky(p, card, 0)
+        p.resetTransform()
+        p.fillRect(0, 117, 200, 55, QColor("#fff5dc"))
+        _text(p, 11, 138, card.name, 15, "#243656", bold=True)
+        _text(p, 111, 138, card.day.strftime("%Y.%m.%d"), 13, "#92514a", "Consolas")
+        for j, i in enumerate(card.route):
+            x = 18 + j * 63
+            star(p, x, 155, 8, -8, color=COLORS[i])
+            _text(p, x + 11, 160, NAMES[i], 12, "#243656")
+    return image
+
+
+def paint_card(p, card, seconds=0.):
+    phase = seconds / 12
+    _sky(p, card, phase)
     swell = sin(phase * 4 * tau)
     ripples(p, 262, 325, 105 + 7 * swell, "#99bdeaff")
     for i in range(6):
