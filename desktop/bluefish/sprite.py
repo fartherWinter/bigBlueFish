@@ -45,9 +45,10 @@ from .actions import (
     Choreography,
     idle_choices,
 )
-from .emotion import Emotion
 from .diving import Dive
+from .emotion import Emotion
 from .knock import Knock
+from .lantern import paint_star_lamp
 from .paths import FISH
 from .postcards import paint_envelope, paint_keepsake
 
@@ -590,7 +591,8 @@ class Sprite(QWidget):
             if self.keepsake or self.envelope or self.knock.active or self.dive.active:
                 painter.scale(self.width() / 640, self.height() / 360)
                 if self.keepsake:
-                    paint_keepsake(painter, self.keepsake, self.clips[self.action].currentFrameNumber())
+                    paint = paint_star_lamp if self.action == STAR else paint_keepsake
+                    paint(painter, self.keepsake, self.clips[self.action].currentFrameNumber())
                 if self.envelope:
                     paint_envelope(painter)
                 if self.knock.active:

@@ -5,12 +5,25 @@ from math import ceil
 from time import monotonic
 
 from PySide6.QtCore import QObject, QPointF, QRectF, QSettings, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QRadialGradient
+from PySide6.QtGui import (
+    QColor,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QRadialGradient,
+)
 from PySide6.QtWidgets import (
-    QDialog, QHBoxLayout, QLabel, QMessageBox, QPushButton, QVBoxLayout, QWidget,
+    QDialog,
+    QHBoxLayout,
+    QLabel,
+    QMessageBox,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
 )
 
 from .painting import outline
+from .story_chat import StoryButton
 
 
 class Dive(QObject):
@@ -20,6 +33,7 @@ class Dive(QObject):
     def __init__(self, settings: QSettings, parent=None):
         super().__init__(parent)
         self.settings = settings
+        self.share_story = None
         self.timer = QTimer(self, singleShot=True)
         self.timer.setTimerType(Qt.PreciseTimer)
         self.timer.timeout.connect(self._timeout)
@@ -101,7 +115,11 @@ class Dive(QObject):
             dive.addAction("我叫你再上来", partial(self.start, None))
         if self.saved:
             dive.addSeparator()
-            dive.addAction("看看收好的画", partial(self._show, parent, self.saved))
+            dive.addAction("看看收好的画", partial(self.review, parent))
+
+    def review(self, parent):
+        if self.saved:
+            self._show(parent, self.saved)
 
     def _surface(self, parent):
         drawing = self.finish()
@@ -111,6 +129,7 @@ class Dive(QObject):
     def _show(self, parent, drawing, *, new=False):
         old = self.saved
         dialog = Drawing(drawing == "complete", new, bool(old), parent)
+        dialog.to_chat.share = self.share_story
         accepted = dialog.exec() == QDialog.Accepted
         dialog.deleteLater()
         if not new or not accepted:
@@ -266,6 +285,9 @@ class Drawing(QDialog):
         if new and replacing:
             layout.addWidget(QLabel("只留一张，收好这张会替换上次的小画。", objectName="subtle"))
         buttons = QHBoxLayout()
+        story = "下潜时，深深画了一条尾巴是珊瑚色的小鱼。" if complete else "下潜时，深深画了一条还没补上尾巴的小鱼。"
+        self.to_chat = StoryButton(self, story)
+        buttons.addWidget(self.to_chat)
         buttons.addStretch()
         if new:
             dismiss = QPushButton("不保存", objectName="quiet")

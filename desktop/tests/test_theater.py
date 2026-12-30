@@ -1,6 +1,7 @@
 import pytest
 from PySide6.QtCore import QAbstractAnimation, QPoint, Qt
 from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QDialog
 
 from bluefish.theater import Theater
 
@@ -11,8 +12,8 @@ def show(qt, monkeypatch, tmp_path):
     monkeypatch.setattr("bluefish.theater.FISH", tmp_path)
     dialogs = []
 
-    def open_show(received=(), knows_knock=False, drawing=""):
-        dialog = Theater(frozenset(received), knows_knock, drawing)
+    def open_show(received=(), knows_knock=False, drawing="", **options):
+        dialog = Theater(frozenset(received), knows_knock, drawing, **options)
         dialogs.append(dialog)
         dialog.setAttribute(Qt.WA_DontShowOnScreen)
         dialog.show()
@@ -30,20 +31,43 @@ def test_first_visit_can_play_entirely_by_keyboard_and_replay(show):
     motion = dialog.stage.motion
     motion.setCurrentTime(motion.duration())
     start = dialog.stage.grab().toImage()
+    assert not dialog.to_chat.isVisible()
     QTest.keyClick(dialog, Qt.Key_Return)
     assert "星星" in dialog.line.text() and not dialog.knock.isVisible()
     QTest.keyClick(dialog.next_button, Qt.Key_Space)
     assert "泡泡" in dialog.line.text() and "画完" in dialog.line.text()
     QTest.keyClick(dialog, Qt.Key_Return)
+    assert not dialog.to_chat.isVisible()
     motion.setCurrentTime(motion.duration())
     assert dialog.next_button.text() == "再演一次"
+    assert dialog.to_chat.isVisible()
     assert dialog.stage.grab().toImage() != start
     QTest.keyClick(dialog, Qt.Key_Return)
     motion.setCurrentTime(motion.duration())
+    assert not dialog.to_chat.isVisible()
     assert dialog.stage.grab().toImage() == start
     QTest.keyClick(dialog, Qt.Key_Return)
     QTest.keyClick(dialog, Qt.Key_Escape)
     assert not dialog.isVisible() and motion.state() == QAbstractAnimation.Stopped
+
+
+@pytest.mark.parametrize("received,drawing,props", [
+    ((), "", ("星星", "泡泡", "刚画好")),
+    (("moon",), "partial", ("拖鞋", "泡泡", "尾巴")),
+    (("sea",), "complete", ("星星", "纸帽", "眼睛")),
+    (("moon", "sea"), "partial", ("拖鞋", "纸帽", "尾巴")),
+])
+def test_curtain_call_can_take_this_performance_to_chat(show, received, drawing, props):
+    dialog = show(received, True, drawing)
+    for _ in range(3):
+        dialog.next_button.click()
+    dialog.stage.motion.setCurrentTime(dialog.stage.motion.duration())
+    assert dialog.to_chat.isVisible() and dialog.to_chat.text() == "带到聊天"
+    dialog.to_chat.setFocus()
+    QTest.keyClick(dialog.to_chat, Qt.Key_Space)
+    assert not dialog.isVisible() and dialog.result() == QDialog.Accepted
+    assert all(prop in dialog.recap for prop in props)
+    assert "\n" not in dialog.recap
 
 
 def test_stage_hits_follow_scaled_art_and_only_advance_in_order(show):
@@ -73,3 +97,64 @@ def test_basin_is_always_available_even_after_a_single_knock(show):
     QTest.mouseClick(dialog.stage, Qt.LeftButton, pos=QPoint(453, 193))
     assert not dialog.knock.isVisible()
     assert "纸帽" in dialog.line.text() and "点上眼睛" in dialog.line.text()
+
+
+def test_keyboard_can_visit_the_fog_without_keepsakes_replay_and_return(show):
+    dialog = show()
+    motion = dialog.stage.motion
+    QTest.keyClick(dialog.next_button, Qt.Key_Tab)
+    assert dialog.focusWidget() == dialog.switch
+    QTest.keyClick(dialog.switch, Qt.Key_Space)
+    assert "雾里那一盏" in dialog.windowTitle() and "纸星" in dialog.next_button.text()
+    motion.setCurrentTime(motion.duration())
+    unlit = dialog.stage.grab().toImage()
+    QTest.keyClick(dialog, Qt.Key_Return)
+    assert not dialog.knock.isVisible() and "敲" not in dialog.line.text()
+    QTest.keyClick(dialog.next_button, Qt.Key_Space)
+    assert "纸星" in dialog.line.text()
+    QTest.keyClick(dialog, Qt.Key_Return)
+    motion.setCurrentTime(motion.duration() // 2)
+    assert not dialog.to_chat.isVisible() and "到家" not in dialog.line.text()
+    motion.setCurrentTime(motion.duration())
+    assert "到家" in dialog.line.text() and dialog.to_chat.isVisible()
+    assert "纸星灯" in dialog.to_chat.story and "暗号" not in dialog.to_chat.story
+    QTest.keyClick(dialog, Qt.Key_Return)
+    motion.setCurrentTime(motion.duration())
+    assert not dialog.to_chat.isVisible() and dialog.stage.grab().toImage() == unlit
+    dialog.switch.click()
+    assert "月亮" in dialog.next_button.text() and not dialog.to_chat.isVisible()
+    dialog.switch.click()
+    QTest.keyClick(dialog, Qt.Key_Escape)
+    assert not dialog.isVisible() and motion.state() == QAbstractAnimation.Stopped
+
+
+@pytest.mark.parametrize("lamp,guide", [
+    ("star", "纸星"), ("hat", "纸帽翻成的小船"),
+    ("partial", "还没画完尾巴的小鱼"), ("complete", "珊瑚尾小鱼"),
+])
+def test_fog_paths_follow_scaled_picture_and_only_recount_the_actual_reply(show, lamp, guide):
+    dialog = show(("sea",), True, "complete", lamp=lamp, second=True)
+    stage = dialog.stage
+    stage.setFixedSize(960, 450)
+    endings = []
+    for taps in (2, 1, 0):
+        QTest.mouseClick(stage, Qt.LeftButton, pos=QPoint(305, 149))
+        assert dialog.knock.isVisible()
+        if taps:
+            QTest.mouseClick(stage, Qt.LeftButton, pos=QPoint(680, 375))
+            assert "再敲" in dialog.line.text()
+        if taps == 2:
+            QTest.mouseDClick(stage, Qt.LeftButton, pos=QPoint(680, 375))
+        else:
+            QTest.mouseClick(stage, Qt.LeftButton, pos=QPoint(646, 240))
+        assert guide in dialog.line.text()
+        QTest.mouseClick(stage, Qt.LeftButton, pos=QPoint(415, 367))
+        assert not dialog.to_chat.isVisible()
+        stage.motion.setCurrentTime(stage.motion.duration())
+        assert dialog.to_chat.isVisible()
+        story = dialog.to_chat.story
+        assert guide in story and ("暗号" in story) == (taps == 2)
+        assert ("水盆" in story) == (taps != 2)
+        endings.append(stage.grab().toImage())
+        dialog.next_button.click()
+    assert endings[0] != endings[1] == endings[2]

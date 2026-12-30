@@ -1,16 +1,25 @@
-"""A three-beat stage under the desktop. Every prop has a first-visit version."""
+"""Two three-beat plays under the desktop, both playable without any keepsakes."""
 
 from math import pi, sin
 
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal, QVariantAnimation
+from PySide6.QtCore import QPointF, QRectF, Qt, QVariantAnimation, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPixmap
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QDialog,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from .actions import IDLE
 from .diving import paint_fish
+from .fog import LIGHT, TRAIL, fog_cue, fog_recap, paint_fog
 from .painting import ease, outline, shade, sparkle
 from .paths import FISH
 from .postcards import paint_hat, paint_moon, paint_shoe, paint_whale
+from .story_chat import StoryButton
 
 MOON = QRectF(51, 46, 235, 131)
 BASIN = QRectF(353, 111, 211, 139)
@@ -142,16 +151,18 @@ def _lost_item(p, shoe):
 class Stage(QWidget):
     changed = Signal()
 
-    def __init__(self, received, knows_knock, drawing):
+    def __init__(self, received, knows_knock, drawing, lamp):
         super().__init__()
         self.shoes = "moon" in received
         self.hat = "sea" in received
         self.knows_knock = knows_knock
         self.drawing = drawing
+        self.lamp = lamp or "star"
+        self.second = False
+        self.used_knock = False
         self.step = 0
         self.knocked = False
         self.setMinimumSize(336, 189)
-        self.setAccessibleName("月亮、鲸鱼的水盆和小鱼画稿")
         frame = next(FISH.glob(f"*/{IDLE}/f_0001.webp"), None)
         self.pet = QPixmap(str(frame)) if frame else QPixmap()
         self.motion = QVariantAnimation(self)
@@ -160,11 +171,17 @@ class Stage(QWidget):
         self.motion.valueChanged.connect(self.update)
 
     def advance(self):
+        self.go_to((self.step + 1) % 4)
+
+    def go_to(self, step):
         self.motion.stop()
         self.knocked = False
-        self.step = (self.step + 1) % 4
-        self.motion.setDuration(1700 if self.step == 3 else 500)
-        self.motion.start()
+        self.step = step
+        if step == 0:
+            self.used_knock = False
+        self.motion.setDuration((2500 if self.second else 1700) if step == 3 else 500)
+        if self.isVisible():
+            self.motion.start()
         self.changed.emit()
         self.update()
 
@@ -172,6 +189,7 @@ class Stage(QWidget):
         if self.step != 1 or not self.knows_knock:
             return
         if self.knocked:
+            self.used_knock = True
             self.advance()
         else:
             self.knocked = True
@@ -182,6 +200,10 @@ class Stage(QWidget):
     def scale(self):
         return min(self.width() / 640, self.height() / 360)
 
+    @property
+    def targets(self):
+        return (LIGHT, BASIN, TRAIL) if self.second else (MOON, BASIN, SKETCH)
+
     def mousePressEvent(self, event):
         if event.button() != Qt.LeftButton or self.step == 3:
             return
@@ -189,7 +211,7 @@ class Stage(QWidget):
         point = (event.position() - center) / self.scale + QPointF(320, 180)
         if self.step == 1 and WATER.contains(point):
             self.knock()
-        elif (MOON, BASIN, SKETCH)[self.step].contains(point):
+        elif self.targets[self.step].contains(point):
             self.advance()
 
     def mouseDoubleClickEvent(self, event):
@@ -199,7 +221,6 @@ class Stage(QWidget):
     def showEvent(self, event):
         super().showEvent(event)
         if not self.step:
-            self.motion.setDuration(500)
             self.motion.start()
 
     def hideEvent(self, event):
@@ -215,14 +236,17 @@ class Stage(QWidget):
             mask = QPainterPath()
             mask.addRoundedRect(QRectF(0, 0, 640, 360), 12, 12)
             p.setClipPath(mask)
-            _backdrop(p, self.step == 3 and self.motion.currentValue() >= .9)
-            self.paint_cast(p)
+            if self.second:
+                paint_fog(p, self)
+            else:
+                _backdrop(p, self.step == 3 and self.motion.currentValue() >= .9)
+                self.paint_cast(p)
             if self.step < 3:
                 p.setBrush(Qt.NoBrush)
                 target = outline("#fffbd9", 2)
                 target.setDashPattern([2, 4])
                 p.setPen(target)
-                p.drawRoundedRect((MOON, BASIN, SKETCH)[self.step], 28, 28)
+                p.drawRoundedRect(self.targets[self.step], 28, 28)
             _curtain(p, 1 if self.step else self.motion.currentValue())
 
     def paint_cast(self, p):
@@ -291,14 +315,14 @@ class Stage(QWidget):
 
 
 class Theater(QDialog):
-    def __init__(self, received: frozenset, knows_knock: bool, drawing: str, parent=None):
+    def __init__(self, received: frozenset, knows_knock: bool, drawing: str, parent=None,
+                 *, lamp="", second=False):
         super().__init__(parent, Qt.Dialog | Qt.WindowStaysOnTopHint)
-        self.setWindowTitle("退潮以后 · 谁把月亮晾起来了")
         self.resize(668, 478)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(14, 14, 14, 12)
         layout.setSpacing(10)
-        self.stage = Stage(received, knows_knock, drawing)
+        self.stage = Stage(received, knows_knock, drawing, lamp)
         layout.addWidget(self.stage, 1)
         self.line = QLabel(wordWrap=True, alignment=Qt.AlignCenter)
         layout.addWidget(self.line)
@@ -306,12 +330,17 @@ class Theater(QDialog):
         self.line.ensurePolished()
         self.line.setMinimumHeight(2 * self.line.fontMetrics().height())
         actions = QHBoxLayout()
+        self.switch = QPushButton(objectName="quiet")
+        self.switch.clicked.connect(lambda: self.change_act(not self.stage.second))
+        actions.addWidget(self.switch)
         self.knock = QPushButton("敲敲水面")
         self.knock.clicked.connect(self.stage.knock)
         actions.addWidget(self.knock)
+        self.to_chat = StoryButton(self, self.recap, result=QDialog.Accepted)
+        actions.addWidget(self.to_chat)
         actions.addStretch()
         close = QPushButton("合上小剧场")
-        close.clicked.connect(self.accept)
+        close.clicked.connect(self.reject)
         actions.addWidget(close)
         self.next_button = QPushButton(objectName="primary")
         self.next_button.setDefault(True)
@@ -319,10 +348,29 @@ class Theater(QDialog):
         actions.addWidget(self.next_button)
         layout.addLayout(actions)
         self.stage.changed.connect(self.cue)
-        self.cue()
+        self.stage.motion.finished.connect(self.cue)
+        self.change_act(second)
+
+    def change_act(self, second):
+        self.stage.second = second
+        self.setWindowTitle("第二幕 · 雾里那一盏" if second else "退潮以后 · 谁把月亮晾起来了")
+        self.switch.setText("回第一幕" if second else "去第二幕")
+        self.switch.setToolTip("谁把月亮晾起来了" if second else "雾里那一盏")
+        self.stage.setAccessibleName("小鱼灯、水盆和航线" if second else "月亮、鲸鱼的水盆和小鱼画稿")
+        self.stage.go_to(0)
         self.next_button.setFocus()
 
-    def cue(self):
+    @property
+    def recap(self) -> str:
+        stage = self.stage
+        if stage.second:
+            return fog_recap(stage)
+        item = "月亮的拖鞋" if stage.shoes else "掉下来的星星"
+        boat = "纸帽" if stage.hat else "泡泡"
+        fish = {"partial": "补好尾巴", "complete": "点上眼睛"}.get(stage.drawing, "刚画好")
+        return f"刚才在海底剧场，小鲸鱼用{boat}接住了{item}，{fish}的小鱼把它送回了月亮身边。"
+
+    def first_cue(self):
         stage = self.stage
         item = "拖鞋" if stage.shoes else "星星"
         catch = "纸帽翻过来就是船" if stage.hat else "泡泡也能当船"
@@ -334,10 +382,18 @@ class Theater(QDialog):
             (f"接住啦！{catch}。帮深深{finish}，送{item}回去。", finish),
             (f"小鱼把{item}送回去了。嘘，月亮好像又伸出了一只脚……", "再演一次"),
         )
-        line, action = lines[stage.step]
+        return lines[stage.step]
+
+    def cue(self):
+        stage = self.stage
+        line, action = fog_cue(stage) if stage.second else self.first_cue()
         self.line.setText(line)
         if stage.step == 2 and self.knock.hasFocus():
             self.next_button.setFocus()
         self.knock.setVisible(stage.step == 1 and stage.knows_knock)
         self.knock.setText("再敲一下" if stage.knocked else "敲敲水面")
+        finished = stage.step == 3 and stage.motion.currentValue() == 1.
+        if finished:
+            self.to_chat.set_story(self.recap)
+        self.to_chat.setVisible(finished)
         self.next_button.setText(action)

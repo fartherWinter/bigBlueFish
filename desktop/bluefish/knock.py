@@ -2,11 +2,12 @@
 
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QCursor, QPainter
-from PySide6.QtWidgets import QDialog, QLabel, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 
 from .actions import IDLE, LOOK
 from .painting import outline, shade
 from .postcards import paint_whale
+from .story_chat import StoryButton
 
 TAP = "原地敲击桌面互动"
 KNOWN = "stories/knock/met"
@@ -132,14 +133,22 @@ class KnockCard(QDialog):
         box.addWidget(self.water)
         self.label = QLabel("轻点水面，或按空格敲一下。", alignment=Qt.AlignCenter)
         box.addWidget(self.label)
+        row = QHBoxLayout()
+        visitor = "戴着纸帽的小鲸鱼" if hat else "小鲸鱼"
+        self.to_chat = StoryButton(self, f"我轻轻敲了两下水面，{visitor}就探出头来回应我了。")
+        self.to_chat.hide()
+        row.addWidget(self.to_chat)
+        row.addStretch()
         close = QPushButton("合上")
         close.setAutoDefault(False)
         close.clicked.connect(self.accept)
-        box.addWidget(close, alignment=Qt.AlignRight)
+        row.addWidget(close)
+        box.addLayout(row)
         self.water.setFocus()
 
     def tap(self):
         self.water.visits = self.water.visits % 2 + 1
+        self.to_chat.setVisible(self.water.visits == 2)
         if self.water.visits == 2:
             self.settings.setValue(KNOWN, True)
             self.label.setText(HELLO)

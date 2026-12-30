@@ -13,6 +13,7 @@ from PySide6.QtGui import QImage
 
 from .actions import ALL_ACTIONS
 from .app import Companion
+from .journal import Journal
 from .paths import FISH, MODEL
 from .postoffice import PostOffice
 from .theater import Theater
@@ -20,11 +21,21 @@ from .windows import Preferences
 
 
 def verify_stories(fish):
+    book = Journal(fish.sprite, False, "", "", fish.tides.hang)
+    book.setAttribute(Qt.WA_DontShowOnScreen)
+    book.show()
+    try:
+        book.hang.click()
+        if fish.tides.lamp != "star" or book.preview.grab().isNull():
+            return False
+    finally:
+        book.close()
+        book.deleteLater()
     today = date.today()
     mail = PostOffice().send("moon", today - timedelta(days=1)).receive("moon", today)
     if not fish.tides._save(mail, silent=True) or "moon" not in fish.tides.received:
         return False
-    play = Theater(fish.tides.received, True, "partial", fish.sprite)
+    play = Theater(fish.tides.received, True, "partial", fish.sprite, lamp=fish.tides.lamp)
     play.setAttribute(Qt.WA_DontShowOnScreen)
     play.show()
     try:
@@ -33,7 +44,14 @@ def verify_stories(fish):
         play.knock.click()
         stage = play.stage
         stage.motion.setCurrentTime(stage.motion.duration())
-        return stage.step == 2 and not stage.pet.isNull() and not stage.grab().isNull()
+        if stage.step != 2 or stage.pet.isNull() or stage.grab().isNull():
+            return False
+        play.switch.click()
+        for _ in range(3):
+            play.next_button.click()
+        stage.motion.setCurrentTime(stage.motion.duration())
+        return (play.to_chat.isVisible() and "纸星灯" in play.to_chat.story
+                and "暗号" not in play.to_chat.story and not stage.grab().isNull())
     finally:
         play.close()
         play.deleteLater()

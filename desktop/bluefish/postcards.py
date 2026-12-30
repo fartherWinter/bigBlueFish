@@ -7,6 +7,7 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from .painting import cradle_transform, ease, heart, outline, shade, sparkle
+from .story_chat import StoryButton
 
 PAPER_EDGE = "#994e72"
 INK = "#30395f"
@@ -14,6 +15,11 @@ CAPTIONS = {
     "moon": ("月亮来信", "原来月亮的两个尖尖，是脚呀。", "月牙穿着纸拖鞋，右脚鞋面上有一颗红心。"),
     "sea": ("海底来信", "我说这是船。它说，帽子。", "小鲸鱼戴着倒扣的纸船，船舷上有一颗红心。"),
     "back": ("退潮以后", "它俩认识？！", "鲸鱼给月亮让了个位子，两个家伙一起泡脚。"),
+}
+STORIES = {
+    "moon": "我拆开了月亮的回信，月牙穿着一双纸拖鞋，右脚那只还印着红心。",
+    "sea": "海底的回信里，小鲸鱼把那只印着红心的纸船倒扣在头上，当成了纸帽。",
+    "back": "我把回信翻过来，发现月亮和小鲸鱼正挤在一起泡脚。",
 }
 
 
@@ -298,6 +304,8 @@ class Postcard(QDialog):
         self.flip.setVisible(both)
         self.flip.clicked.connect(self.turn)
         actions.addWidget(self.flip)
+        self.to_chat = StoryButton(self, STORIES[route])
+        actions.addWidget(self.to_chat)
         actions.addStretch()
         self.play = QPushButton("看看它现在在哪儿", self)
         self.play.setVisible(can_play)
@@ -313,6 +321,7 @@ class Postcard(QDialog):
     def turn(self):
         back = self.picture.face != "back"
         self.picture.show_face("back" if back else self.route)
+        self.to_chat.set_story(STORIES[self.picture.face])
         self.flip.setText("翻回正面" if back else "翻面")
 
     def request_show(self):

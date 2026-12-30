@@ -1,0 +1,263 @@
+from datetime import date, timedelta
+
+import pytest
+from PySide6.QtCore import QEvent, QPoint, QSettings, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QMenu, QMessageBox, QPushButton, QSystemTrayIcon
+
+from bluefish.actions import IDLE, STAR
+from bluefish.diving import Drawing
+from bluefish.journal import Journal
+from bluefish.knock import KNOWN, KnockCard
+from bluefish.postoffice import PostOffice
+from bluefish.theater import Theater
+from bluefish.tides import EXTRAS, LAMP, MAIL, Tides
+
+
+def button(dialog, title):
+    return next(b for b in dialog.findChildren(QPushButton) if b.text() == title)
+
+
+@pytest.fixture
+def visit(fish, monkeypatch):
+    def open_book(choose=None):
+        def view(book):
+            book.setAttribute(Qt.WA_DontShowOnScreen)
+            book.show()
+            opened.append(book)
+            if choose:
+                choose(book)
+            book.close()
+
+        opened = []
+        monkeypatch.setattr(Journal, "exec", view)
+        menu = QMenu()
+        fish.tides.add_menu(menu)
+        post = menu.actions()[0].menu()
+        next(a for a in post.actions() if a.text() == "潮汐手账").trigger()
+        return opened[0]
+
+    return open_book
+
+
+def test_first_visit_post_and_pending_mail_do_not_reveal_the_reply(fish, visit):
+    def send(book):
+        assert book.entries.count() == 0 and button(book, "看看海底").isVisible()
+        button(book, "寄一封信").menu().actions()[0].trigger()
+
+    visit(send)
+    assert fish.tides.mail.pending == "moon"
+    book = visit()
+    assert book.entries.count() == 0 and "明天" in book.note.text()
+    assert fish.tides._save(PostOffice().send("moon", date.today() - timedelta(days=1)))
+    book = visit()
+    assert not book.entries.count() and button(book, "拆开回信")
+    assert not fish.tides.received and not fish.conversation.session.messages
+
+
+def test_journal_follows_original_collections_and_read_actions(fish, visit, monkeypatch):
+    fish.settings.setValue(KNOWN, True)
+    fish.settings.setValue(fish.sprite.dive.DRAWING, "partial")
+    assert fish.tides._save(PostOffice(received=frozenset({"moon"})))
+    assert visit().entries.count() == 3
+    assert fish.tides._save(PostOffice(received=frozenset({"moon", "sea"})))
+    assert visit().entries.count() == 4
+    opened = []
+    monkeypatch.setattr(KnockCard, "exec", lambda card: opened.append(card.water.hat))
+    monkeypatch.setattr(Drawing, "exec", lambda panel: opened.append(panel.to_chat.story))
+    visit(lambda book: QTest.keyClick(button(book, "再敲敲海面"), Qt.Key_Space))
+    fish.settings.setValue(fish.sprite.dive.DRAWING, "complete")
+    visit(lambda book: button(book, "珊瑚尾小鱼").click())
+    assert opened[0] is True and "珊瑚色" in opened[1]
+    monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.Yes)
+    fish.tides.clear()
+    assert visit().entries.count() == 2 and not fish.settings.contains(MAIL)
+
+
+@pytest.mark.parametrize("record,entries", [
+    ('{"received":["sea"],"pending":null}', 3),
+    ('{"unknown":1}', 2),
+])
+def test_reopen_original_mail_without_rewriting_it(fish, visit, record, entries):
+    fish.settings.setValue(MAIL, record)
+    fish.settings.setValue(KNOWN, True)
+    fish.settings.setValue(fish.sprite.dive.DRAWING, "partial")
+    fish.settings.sync()
+    settings = QSettings(fish.settings.fileName(), QSettings.IniFormat)
+    fish.tides = Tides(settings, fish.sprite, fish.story_available, fish.play_show, fish.share_story)
+    book = visit()
+    assert book.entries.count() == entries and settings.value(MAIL) == record
+    assert button(book, "缺尾巴的小鱼")
+
+
+@pytest.mark.parametrize("returning", [False, True])
+def test_passthrough_tray_to_fog_drafts_only_once_without_a_key(fish, qt, monkeypatch, returning):
+    if returning:
+        assert fish.tides._save(PostOffice(received=frozenset({"sea"})))
+        fish.settings.setValue(KNOWN, True)
+        fish.settings.setValue(fish.sprite.dive.DRAWING, "partial")
+        assert fish.tides.hang("partial")
+    record = fish.settings.value(MAIL)
+    fish.sprite.set_passthrough(True)
+
+    class Tray(QMenu):
+        def exec(self, point):
+            post = next(a.menu() for a in self.actions() if a.text() == "潮汐邮局")
+            next(a for a in post.actions() if a.text() == "潮汐手账").trigger()
+
+    def choose(book):
+        book.setAttribute(Qt.WA_DontShowOnScreen)
+        book.show()
+        button(book, "雾里那一盏").click()
+
+    def perform(play):
+        play.setAttribute(Qt.WA_DontShowOnScreen)
+        play.show()
+        assert "雾里那一盏" in play.windowTitle()
+        play.next_button.click()
+        if returning:
+            play.knock.click()
+            play.knock.click()
+        else:
+            play.next_button.click()
+        play.next_button.click()
+        if share:
+            play.stage.motion.setCurrentTime(play.stage.motion.duration())
+            play.to_chat.click()
+        else:
+            play.reject()
+
+    monkeypatch.setattr("bluefish.app.QMenu", Tray)
+    monkeypatch.setattr(Journal, "exec", choose)
+    monkeypatch.setattr(Theater, "exec", perform)
+    monkeypatch.setattr(fish, "request", lambda *_: pytest.fail("只应打开草稿"))
+    monkeypatch.setattr(fish, "preferences", lambda *_: pytest.fail("无需设置 Key"))
+    for share in (False, True, False):
+        fish.on_tray(QSystemTrayIcon.Context)
+        qt.sendPostedEvents(None, QEvent.DeferredDelete)
+        assert not fish.sprite.findChildren(Journal) and not fish.sprite.findChildren(Theater)
+    draft = fish.chat.draft.toPlainText()
+    assert draft.count("雾里那一盏") == 1 and not fish.conversation.session.messages
+    if returning:
+        assert "暗号" in draft and "还没画完尾巴" in draft
+    else:
+        assert "纸星灯" in draft and "暗号" not in draft
+    assert fish.settings.value(MAIL) == record and fish.sprite.passthrough
+    assert not fish.conversation.memory.load() and not fish.recent_shows
+
+
+def test_try_hang_replace_and_put_away(fish, visit):
+    fish.settings.setValue(fish.sprite.dive.DRAWING, "partial")
+    book = visit(lambda panel: button(panel, "小鱼").click())
+    assert book.preview.kind == "partial" and not fish.settings.contains(LAMP)
+    assert not any(b.text() == "纸帽" for b in book.shades.buttons())
+    visit(lambda panel: panel.hang.click())
+    assert fish.tides.lamp == "star"
+
+    def replace(book):
+        button(book, "小鱼").click()
+        assert book.hang.text() == "换这盏" and fish.tides.lamp == "star"
+        book.hang.click()
+        assert book.hang.isHidden() and book.remove.isVisible()
+
+    visit(replace)
+    fish.settings.sync()
+    assert QSettings(fish.settings.fileName(), QSettings.IniFormat).value(LAMP) == "fish"
+    assert visit().preview.kind == "partial"
+    fish.settings.setValue(fish.sprite.dive.DRAWING, "complete")
+    assert visit().preview.kind == "complete"
+    visit(lambda panel: panel.remove.click())
+    assert not fish.settings.contains(LAMP) and fish.sprite.dive.saved == "complete"
+
+
+def test_hat_loses_its_source_after_clearing_the_mail(fish, visit, monkeypatch):
+    assert fish.tides._save(PostOffice(received=frozenset({"sea"})))
+
+    def choose(book):
+        button(book, "纸帽").click()
+        book.hang.click()
+
+    visit(choose)
+    assert fish.tides.lamp == "hat"
+    monkeypatch.setattr(QMessageBox, "question", lambda *_: QMessageBox.Yes)
+    fish.tides.clear()
+    assert fish.tides.lamp == "star" and not fish.settings.contains(MAIL)
+    assert visit().preview.kind == "star"
+
+
+def test_failed_lamp_write_does_not_claim_success(fish, visit, tmp_path):
+    blocked = tmp_path / "blocked"
+    blocked.touch()
+    fish.tides.settings = QSettings(str(blocked / "settings.ini"), QSettings.IniFormat)
+    book = visit(lambda panel: panel.hang.click())
+    assert "没能保存" in book.feedback.text() and not fish.tides.lamp
+    assert not book.hung
+
+
+def test_three_lamps_paint_distinct_shades_in_the_same_glass(fish, visit):
+    assert fish.tides._save(PostOffice(received=frozenset({"sea"})))
+    fish.settings.setValue(fish.sprite.dive.DRAWING, "partial")
+    pictures = []
+
+    def preview(book):
+        for title in ("纸星", "纸帽", "小鱼"):
+            button(book, title).click()
+            lamp = book.preview.grab().toImage()
+            scale = lamp.devicePixelRatio()
+            pictures.append(lamp.copy(round(lamp.width() - 116 * scale), round(42 * scale),
+                                      round(60 * scale), round(54 * scale)))
+
+    visit(preview)
+    assert all(not image.isNull() for image in pictures)
+    assert all(image not in pictures[:i] for i, image in enumerate(pictures))
+    assert not fish.tides.lamp
+
+
+def test_only_an_explicit_show_can_light_the_lamp(fish):
+    sprite = fish.sprite
+    fish.play_show(STAR)
+    assert not sprite.keepsake
+    assert fish.tides.hang("star")
+    sprite.play(STAR)
+    assert not sprite.keepsake
+    fish.play_show(STAR)
+    assert sprite.keepsake == "star"
+    fish.set_focus(True)
+    assert not sprite.keepsake
+    fish.play_show(STAR)
+    assert not sprite.keepsake
+    fish.set_focus(False)
+    fish.set_quiet(True)
+    fish.play_show(STAR)
+    assert not sprite.keepsake
+    fish.set_quiet(False)
+    fish.settings.setValue(EXTRAS, False)
+    fish.play_show(STAR)
+    assert not sprite.keepsake
+
+
+@pytest.mark.parametrize("interrupt", ["idle", "drag", "hide", "sleep", "lock", "remove"])
+def test_interrupting_a_lit_show_leaves_no_lamp(fish, interrupt):
+    sprite = fish.sprite
+    assert fish.tides.hang("star")
+    fish.play_show(STAR)
+    assert sprite.keepsake == "star"
+    if interrupt == "idle":
+        sprite.play(IDLE)
+    elif interrupt == "drag":
+        QTest.mousePress(sprite, Qt.LeftButton, pos=QPoint(165, 90))
+        QTest.mouseMove(sprite, QPoint(95, 50))
+        assert sprite.dragging and not sprite.keepsake
+        QTest.mouseRelease(sprite, Qt.LeftButton, pos=QPoint(95, 50))
+    elif interrupt == "hide":
+        sprite.hide()
+        sprite.show()
+    elif interrupt == "sleep":
+        sprite.sleep(True)
+        sprite.sleep(False)
+    elif interrupt == "lock":
+        fish.suspend(True, "session_lock")
+        fish.suspend(False, "session_unlock")
+    else:
+        fish.tides.hang("")
+    assert not sprite.keepsake

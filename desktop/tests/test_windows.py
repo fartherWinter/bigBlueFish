@@ -4,7 +4,14 @@ from threading import Event
 import pytest
 from PySide6.QtCore import QEvent, QPoint, QSettings, Qt, QTimer
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QLabel, QMenu, QMessageBox, QScrollArea, QToolButton
+from PySide6.QtWidgets import (
+    QLabel,
+    QMenu,
+    QMessageBox,
+    QPushButton,
+    QScrollArea,
+    QToolButton,
+)
 
 from bluefish.actions import (
     ALL_ACTIONS,
@@ -30,32 +37,16 @@ from bluefish.actions import (
     TICKLE,
     WAVE,
 )
-from bluefish.app import Companion
 from bluefish.dialogue import MEMORY_MARK, MemoryMode
+from bluefish.diving import Drawing
 from bluefish.emotion import Emotion
 from bluefish.knock import KNOWN, TAP, KnockCard
 from bluefish.postcards import Postcard
 from bluefish.postoffice import PostOffice
 from bluefish.sprite import CLIP_LIMIT, SCALES
+from bluefish.theater import Theater
 from bluefish.tides import EXTRAS, MAIL
 from bluefish.windows import Chat, Memories, Message, Preferences, theme
-
-
-@pytest.fixture
-def fish(qt, tmp_path, monkeypatch):
-    monkeypatch.setattr("bluefish.app.SecretStore.get", lambda *_: "")
-    pet = Companion(tmp_path, tray=False)
-    for widget in (pet.sprite, pet.chat, pet.sprite.bubble):
-        widget.setAttribute(Qt.WA_DontShowOnScreen)
-    pet.sprite.show()
-    yield pet
-    pet.chat.hide()
-    pet.sprite.hide()
-    pet.close()
-    for obj in (pet.chat, pet.sprite.bubble, pet.sprite, pet.jobs):
-        obj.deleteLater()
-    qt.sendPostedEvents(None, QEvent.DeferredDelete)
-    qt.processEvents()
 
 
 def until(condition, timeout=6000):
@@ -254,6 +245,128 @@ def test_hover_needs_a_fresh_visit(fish, monkeypatch):
 def post_menu(fish, menu):
     fish.tides.add_menu(menu)
     return menu.actions()[0].menu()
+
+
+@pytest.mark.parametrize("choice", ["带到聊天", "合上小剧场", "Esc"])
+def test_theater_menu_only_drafts_on_explicit_choice(fish, monkeypatch, choice):
+    def finish(play):
+        play.setAttribute(Qt.WA_DontShowOnScreen)
+        play.show()
+        for _ in range(3):
+            play.next_button.click()
+        play.stage.motion.setCurrentTime(play.stage.motion.duration())
+        if choice == "Esc":
+            QTest.keyClick(play, Qt.Key_Escape)
+        else:
+            button = next(b for b in play.findChildren(QPushButton) if b.text() == choice)
+            QTest.mouseClick(button, Qt.LeftButton)
+        return play.result()
+
+    monkeypatch.setattr(Theater, "exec", finish)
+    monkeypatch.setattr(Preferences, "exec", lambda *_: pytest.fail("打开草稿不需要配置 Key"))
+    assert fish.tides._save(PostOffice(received=frozenset({"moon"})))
+    fish.settings.setValue(fish.sprite.dive.DRAWING, "partial")
+    menu = QMenu()
+    fish.tides.add_menu(menu)
+    next(action for action in menu.actions() if action.text() == "看看海底").trigger()
+    draft = fish.chat.draft
+    assert not fish.conversation.session.messages and not fish.conversation.memory.load()
+    assert not fish.growth.state(datetime.now()).days and not fish.busy
+    if choice != "带到聊天":
+        assert not fish.chat.isVisible() and not draft.toPlainText()
+        return
+    assert fish.chat.isVisible()
+    text = draft.toPlainText()
+    assert "拖鞋" in text and "泡泡" in text and "尾巴" in text
+    assert "纸帽" not in text and "星星" not in text
+    requests = []
+    fish.key = "local fixture"
+    monkeypatch.setattr(fish, "request", requests.append)
+    draft.insertPlainText("后来呢？")
+    assert not requests
+    fish.chat.send.click()
+    assert requests == [text + "后来呢？"]
+
+
+def test_story_preserves_selected_draft_and_can_be_undone(fish):
+    draft = fish.chat.draft
+    draft.setPlainText("还没写完的原文")
+    draft.selectAll()
+    fish.draft_story("星星回去了。")
+    assert draft.toPlainText() == "还没写完的原文\n星星回去了。"
+    draft.undo()
+    assert draft.toPlainText() == "还没写完的原文"
+    draft.setPlainText("记住话题：明天面试")
+    fish.draft_story("星星回去了。")
+    assert draft.toPlainText() == "记住话题：明天面试"
+    assert "记忆指令" in fish.chat.status.text()
+
+
+@pytest.mark.parametrize("route,turns,detail", [
+    ("moon", 0, "纸拖鞋"), ("sea", 0, "纸帽"), ("sea", 1, "泡脚"), ("moon", 2, "纸拖鞋"),
+])
+def test_share_only_current_postcard_face(fish, route, turns, detail):
+    assert fish.tides._save(PostOffice(received=frozenset({"sea", "moon"})))
+    fish.tides._open(route, False)
+    card = fish.sprite.findChild(Postcard)
+    for _ in range(turns):
+        card.flip.click()
+    assert not fish.chat.isVisible()
+    QTest.keyClick(card.to_chat, Qt.Key_Space)
+    text = fish.chat.draft.toPlainText()
+    assert fish.chat.isVisible() and detail in text and text.count("。") == 1
+    assert not fish.conversation.session.messages and not fish.conversation.memory.load()
+    assert not fish.recent_shows
+
+
+def test_share_waits_for_busy_chat_without_dismissing_the_picture(fish, monkeypatch):
+    assert fish.tides._save(PostOffice(received=frozenset({"moon"})))
+    fish.tides._open("moon", False)
+    card = fish.sprite.findChild(Postcard)
+    monkeypatch.setattr("bluefish.story_chat.QToolTip.showText", lambda *_: None)
+    fish.chat.draft.setPlainText("原文")
+    for owner, field in ((fish, "busy"), (fish, "transcribing"), (fish.mic, "source")):
+        with monkeypatch.context() as state:
+            state.setattr(owner, field, True)
+            card.to_chat.click()
+            assert card.isVisible() and getattr(owner, field)
+            assert fish.chat.draft.toPlainText() == "原文"
+    card.to_chat.click()
+    assert not card.isVisible() and fish.chat.draft.toPlainText().startswith("原文\n我拆开")
+
+
+def test_knock_story_requires_the_second_tap(fish, monkeypatch):
+    def tap(panel):
+        panel.setAttribute(Qt.WA_DontShowOnScreen)
+        panel.show()
+        assert not panel.to_chat.isVisible()
+        panel.water.click()
+        assert not panel.to_chat.isVisible()
+        panel.water.click()
+        assert panel.to_chat.isVisible()
+        panel.to_chat.click()
+
+    monkeypatch.setattr(KnockCard, "exec", tap)
+    fish.tides.knock(card=True)
+    text = fish.chat.draft.toPlainText()
+    assert "小鲸鱼" in text and "两下" in text and "纸帽" not in text
+
+
+@pytest.mark.parametrize("minutes,detail", [(15, "还没补上尾巴"), (None, "珊瑚色")])
+def test_sharing_a_new_drawing_never_replaces_the_saved_one(fish, monkeypatch, minutes, detail):
+    dive = fish.sprite.dive
+    original = "complete" if minutes else "partial"
+    fish.settings.setValue(dive.DRAWING, original)
+
+    def share(dialog):
+        dialog.to_chat.click()
+        return dialog.result()
+
+    monkeypatch.setattr(Drawing, "exec", share)
+    dive.start(minutes)
+    dive._surface(fish.sprite)
+    assert detail in fish.chat.draft.toPlainText()
+    assert dive.saved == original and not fish.conversation.session.messages
 
 
 def test_send_from_menu_and_discover_once_after_midnight(fish, monkeypatch):

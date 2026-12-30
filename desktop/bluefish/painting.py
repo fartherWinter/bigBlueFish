@@ -2,9 +2,9 @@
 
 from contextlib import contextmanager
 from functools import lru_cache
-from math import cos, sin, tau
+from math import cos, pi, sin, tau
 
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QImage, QLinearGradient, QPainterPath, QPen
 
 from .actions import IDLE, WAVE
@@ -168,6 +168,29 @@ def heart(p, x, y, size):
     shape.cubicTo(7, -17, 26, -6, 0, 12)
     p.fillPath(shape, QColor("#f16183"))
     p.strokePath(shape, outline("#fff0eb", 2))
+    p.restore()
+
+
+def star(p, x, y, radius, angle=0):
+    if radius < 1:
+        return
+    p.save()
+    p.translate(x, y)
+    p.rotate(angle)
+    p.scale(radius / 32, radius / 32)
+    shape = QPainterPath()
+    shape.moveTo(0, -32)
+    for i in range(1, 11):
+        r = 18 if i % 2 else 32
+        shape.lineTo(r * sin(i * pi / 5), -r * cos(i * pi / 5))
+    shape.closeSubpath()
+    p.strokePath(shape, outline("#a66441", 7))
+    p.fillPath(shape, shade(-23, 25, "#fff89c", "#ffa433"))
+    p.strokePath(shape, outline("#fff3bf", 3))
+    p.setPen(outline("#674155", 4))
+    for side in (-1, 1):
+        p.drawLine(QPointF(side * 8, -3), QPointF(side * 8, 1))
+    p.drawArc(QRectF(-3, 1, 6, 6), 198 * 16, 144 * 16)
     p.restore()
 
 

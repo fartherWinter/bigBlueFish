@@ -15,9 +15,10 @@ from pet.context_menus.icons import vector_menu_icon
 from pet.island.balance import fetch_balance, format_balance
 from pet.session_watcher import SessionWatcher
 from PySide6.QtCore import QSettings, QTimer
+from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
-from .actions import IDLE, LOOK, SHOWS, SPIN, THINK
+from .actions import IDLE, LOOK, SHOWS, SPIN, STAR, THINK
 from .audio import Microphone, Recognizer, Speaker
 from .dialogue import (
     MEMORY_MARK,
@@ -96,7 +97,7 @@ class Companion:
         self.chat = Chat()
         self.chat.populate(self.conversation.session.messages)
         self.sprite = Sprite(self.settings, self.allow_attention)
-        self.tides = Tides(self.settings, self.sprite, self.story_available, self.play_show)
+        self.tides = Tides(self.settings, self.sprite, self.story_available, self.play_show, self.share_story)
         self.sprite.dive.changed.connect(self.dive_changed)
         self.favorites = self.settings.value("favorites", [], list)
         self.recent_shows = self.settings.value("recentShows", [], list)
@@ -229,6 +230,22 @@ class Companion:
         self.chat.activateWindow()
         self.chat.draft.setFocus()
         self.chat.bottom()
+
+    def share_story(self, button):
+        if self.busy or self.transcribing or self.mic.source:
+            button.wait_for_chat()
+            return
+        button.finish()
+        self.draft_story(button.story)
+
+    def draft_story(self, text: str):
+        self.open_chat()
+        draft = self.chat.draft
+        if parse_remember_command(draft.toPlainText()) is not None:
+            self.chat.notice("草稿里有记忆指令，已保留原文，没有追加剧情。")
+            return
+        draft.appendPlainText(text)
+        draft.moveCursor(QTextCursor.End)
 
     def show_growth(self, now):
         state = self.growth.state(now)
@@ -490,6 +507,9 @@ class Companion:
     def _pause_roaming(self):
         if self.background:
             self.stop()
+        if self.sprite.action == STAR:
+            self.sprite.keepsake = ""
+            self.sprite.update()
         self.sprite.knock.cancel()
         if (self.sprite.can_perform() and not self.sprite.bubble.isVisible()
                 and not self.sprite.manual_show and not self.sprite.click.isActive()
