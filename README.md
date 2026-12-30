@@ -29,7 +29,7 @@
 
 | 收进图册 · 贝壳座 | 按图出航 · 星潮夜航 |
 | :---: | :---: |
-| ![贝壳座纪念卡，三颗星在暮色里连成贝壳](desktop/docs/images/shell-card.webp) | ![夜航实机动图：小鲸鱼跟着纸船点亮三颗星，贝壳托起一轮小月亮](desktop/docs/images/star-voyage.webp) |
+| <img src="desktop/docs/images/shell-card.webp" width="516" alt="贝壳座纪念卡，三颗星在暮色里连成贝壳"> | <img src="desktop/docs/images/star-voyage.webp" width="516" alt="夜航实机动图：小鲸鱼跟着纸船点亮三颗星，贝壳托起一轮小月亮"> |
 
 点「收进图册」保存这条路线，再从纪念卡点「按图出航」。换个顺序，还能遇见小鱼座或风帆座。谢幕时点「带到聊天」，故事会追加到可编辑的草稿里，由你决定是否发送。
 
