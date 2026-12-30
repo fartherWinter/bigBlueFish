@@ -18,7 +18,8 @@ def drift_clock(widget):
     return clock
 
 
-def swim(p, seconds, *, hat=False, stroke=0., curl=0., flick=0., paddle=0., blink=0., joy=0.):
+def swim(p, seconds, *, hat=False, stroke=0., curl=0., flick=0., paddle=0., blink=0., joy=0.,
+         turn=0.):
     """Blend a directed stroke into the slower breathing and paddling cycle."""
     cycle = seconds % 12
     wave = tau * cycle / 3
@@ -34,5 +35,5 @@ def swim(p, seconds, *, hat=False, stroke=0., curl=0., flick=0., paddle=0., blin
     paint_whale(p, hat=hat, curl=stroke * curl + rest * .43 * sin(beat),
                 flick=stroke * flick + rest * .62 * sin(beat - .85),
                 paddle=stroke * paddle + rest * .52 * sin(beat + 1.3),
-                blink=blink, joy=joy)
+                blink=blink, joy=joy, turn=turn)
     p.restore()

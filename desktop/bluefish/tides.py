@@ -164,9 +164,9 @@ class Tides:
             panel.exec()
             panel.deleteLater()
 
-    def theater(self, *, second=False):
+    def theater(self, *, second=False, stars=False):
         play = Theater(self.received, self.settings.value(KNOWN, False, bool),
-                       self.sprite.dive.saved, self.sprite, lamp=self.lamp, second=second)
+                       self.sprite.dive.saved, self.sprite, lamp=self.lamp, second=second, stars=stars)
         play.to_chat.share = self.share_story
         play.exec()
         play.deleteLater()
@@ -183,7 +183,8 @@ class Tides:
             title = "缺尾巴的小鱼" if dive.saved == "partial" else "珊瑚尾小鱼"
             book.add_entry(dive.saved, title, partial(dive.review, self.sprite))
         book.add_action("看看海底", self.theater)
-        book.add_action("雾里那一盏", partial(self.theater, second=True), primary=True)
+        book.add_action("雾里那一盏", partial(self.theater, second=True))
+        book.add_action("捞星星", partial(self.theater, stars=True), primary=True)
         if not self.mail:
             book.mail_status("暂时读不懂信件，原信件已保留。")
         elif self.mail.pending:

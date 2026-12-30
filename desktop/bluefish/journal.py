@@ -176,7 +176,7 @@ class Journal(QDialog):
         self.body.addWidget(rule)
         self.body.addSpacing(3)
         self.actions = QHBoxLayout()
-        self.actions.setSpacing(8)
+        self.actions.setSpacing(6)
         close = QPushButton("合上手账", objectName="quiet")
         close.clicked.connect(self.reject)
         self.actions.addWidget(close)

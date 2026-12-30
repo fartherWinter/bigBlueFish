@@ -1,4 +1,4 @@
-"""Two three-beat plays under the desktop, both playable without any keepsakes."""
+"""Two three-beat plays and a star fishing interlude, open to first-time visitors."""
 
 from math import pi, sin
 
@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QStackedLayout,
     QVBoxLayout,
     QWidget,
 )
@@ -20,6 +21,7 @@ from .harbor import basin, bubble, glint, glow, harbor, ripples, splash
 from .painting import ease, outline, shade, sparkle
 from .paths import FISH
 from .postcards import paint_moon, paint_shoe
+from .stars import StarPool
 from .story_chat import StoryButton
 from .whale import drift_clock, swim
 
@@ -42,6 +44,7 @@ PLAYBILL = """
                          font-weight:600; padding:8px 20px;}
     QPushButton#primary:hover {background:#ffebbc; border-color:#ffebbc;}
     QPushButton#primary:pressed {background:#f8bb74;}
+    QPushButton#primary:disabled {background:#193459; border-color:#3a5377; color:#c4d7ec;}
     QPushButton:focus, QPushButton#quiet:focus {border:1px solid #a2dfff;}
     QPushButton#primary:focus {border:1px solid #fff8da;}
 """
@@ -386,7 +389,7 @@ class Stage(QWidget):
 
 class Theater(QDialog):
     def __init__(self, received: frozenset, knows_knock: bool, drawing: str, parent=None,
-                 *, lamp="", second=False):
+                 *, lamp="", second=False, stars=False):
         super().__init__(parent, Qt.Dialog | Qt.WindowStaysOnTopHint)
         self.setObjectName("theater")
         self.setStyleSheet(PLAYBILL)
@@ -395,7 +398,11 @@ class Theater(QDialog):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         self.stage = Stage(received, knows_knock, drawing, lamp)
-        layout.addWidget(self.stage, 1)
+        self.pool = StarPool(self.stage.hat)
+        self.scenes = QStackedLayout()
+        self.scenes.addWidget(self.stage)
+        self.scenes.addWidget(self.pool)
+        layout.addLayout(self.scenes, 1)
         panel = QVBoxLayout()
         panel.setContentsMargins(24, 6, 24, 19)
         panel.setSpacing(3)
@@ -407,6 +414,9 @@ class Theater(QDialog):
         self.switch = QPushButton(objectName="quiet")
         self.switch.clicked.connect(lambda: self.change_act(not self.stage.second))
         title.addWidget(self.switch)
+        self.bonus = QPushButton("捞星星", objectName="quiet")
+        self.bonus.clicked.connect(self.toggle_bonus)
+        title.addWidget(self.bonus)
         panel.addLayout(title)
         self.line = QLabel(wordWrap=True, alignment=Qt.AlignLeft | Qt.AlignVCenter)
         panel.addWidget(self.line)
@@ -427,20 +437,58 @@ class Theater(QDialog):
         actions.addWidget(self.to_chat)
         self.next_button = QPushButton(objectName="primary")
         self.next_button.setDefault(True)
-        self.next_button.clicked.connect(self.stage.advance)
+        self.next_button.clicked.connect(self.advance)
         actions.addWidget(self.next_button)
         panel.addLayout(actions)
         for button in self.findChildren(QPushButton):
             button.setCursor(Qt.PointingHandCursor)
-        self.setTabOrder(self.switch, close)
+        self.setTabOrder(self.switch, self.bonus)
+        self.setTabOrder(self.bonus, close)
         self.setTabOrder(close, self.knock)
         self.setTabOrder(self.knock, self.to_chat)
         self.setTabOrder(self.to_chat, self.next_button)
         self.stage.changed.connect(self.cue)
         self.stage.motion.finished.connect(self.cue)
+        self.pool.changed.connect(self.star_cue)
         self.change_act(second)
+        if stars:
+            self.toggle_bonus()
+
+    def advance(self):
+        if self.scenes.currentWidget() == self.pool:
+            self.pool.choose()
+        else:
+            self.stage.advance()
+
+    def toggle_bonus(self):
+        if self.scenes.currentWidget() == self.pool:
+            self.change_act(self.stage.second)
+            return
+        self.scenes.setCurrentWidget(self.pool)
+        self.setWindowTitle("番外 · 小鲸鱼捞星星")
+        self.bonus.setText("回第二幕" if self.stage.second else "回第一幕")
+        self.switch.hide()
+        self.knock.hide()
+        self.pool.reset()
+        self.pool.setFocus()
+
+    def star_cue(self):
+        pool = self.pool
+        self.act.setText(f"番外   ·   小鲸鱼捞星星     {len(pool.caught)} / 3")
+        self.line.setText(pool.line)
+        self.next_button.setText(pool.action)
+        self.next_button.setEnabled(not pool.busy)
+        self.to_chat.setVisible(pool.complete)
+        if pool.complete:
+            self.to_chat.set_story(pool.recap)
+        elif not pool.busy and self.next_button.hasFocus():
+            pool.setFocus()
 
     def change_act(self, second):
+        self.scenes.setCurrentWidget(self.stage)
+        self.next_button.setEnabled(True)
+        self.switch.show()
+        self.bonus.setText("捞星星")
         self.stage.second = second
         self.setWindowTitle("第二幕 · 雾里那一盏" if second else "退潮以后 · 谁把月亮晾起来了")
         self.act.setText("第二幕   ·   雾里那一盏" if second else "第一幕   ·   谁把月亮晾起来了")

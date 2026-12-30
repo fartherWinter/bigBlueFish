@@ -171,7 +171,7 @@ def heart(p, x, y, size):
     p.restore()
 
 
-def star(p, x, y, radius, angle=0):
+def star(p, x, y, radius, angle=0, *, color=None):
     if radius < 1:
         return
     p.save()
@@ -184,8 +184,8 @@ def star(p, x, y, radius, angle=0):
         r = 18 if i % 2 else 32
         shape.lineTo(r * sin(i * pi / 5), -r * cos(i * pi / 5))
     shape.closeSubpath()
-    p.strokePath(shape, outline("#a66441", 7))
-    p.fillPath(shape, shade(-23, 25, "#fff89c", "#ffa433"))
+    p.strokePath(shape, outline("#325982" if color else "#a66441", 7))
+    p.fillPath(shape, shade(-23, 25, "#fffde2" if color else "#fff89c", color or "#ffa433"))
     p.strokePath(shape, outline("#fff3bf", 3))
     p.setPen(outline("#674155", 4))
     for side in (-1, 1):

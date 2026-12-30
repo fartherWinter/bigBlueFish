@@ -1,3 +1,5 @@
+from itertools import permutations
+
 import pytest
 from PySide6.QtCore import QAbstractAnimation, QEvent, QPoint, QRect, Qt, QTimeLine
 from PySide6.QtGui import QMouseEvent
@@ -242,3 +244,101 @@ def test_fog_paths_follow_scaled_picture_and_only_recount_the_actual_reply(show,
         endings.append(stage.grab().toImage())
         dialog.next_button.click()
     assert endings[0] != endings[1] == endings[2]
+
+
+def test_fishing_by_keyboard_waits_for_the_whale_and_returns_to_the_right_act(show, qt):
+    dialog = show(second=True)
+    QTest.keyClick(dialog.next_button, Qt.Key_Tab)
+    assert dialog.focusWidget() == dialog.switch
+    QTest.keyClick(dialog.switch, Qt.Key_Tab)
+    assert dialog.focusWidget() == dialog.bonus
+    QTest.keyClick(dialog.bonus, Qt.Key_Space)
+    pool = dialog.pool
+    assert dialog.focusWidget() == pool and "捞星星" in dialog.windowTitle()
+    assert dialog.stage.motion.state() == QAbstractAnimation.Stopped
+    dialog.resize(dialog.minimumSizeHint())
+    qt.processEvents()
+    original = pool.geometry()
+    for key, name in ((Qt.Key_Left, "珊瑚星"), (Qt.Key_Left, "浪花星"), (Qt.Key_Right, "薄荷星")):
+        QTest.keyClick(pool, key)
+        assert name in dialog.next_button.text()
+        QTest.keyClick(pool, Qt.Key_Return)
+        assert not dialog.next_button.isEnabled()
+        pool.motion.setCurrentTime(650)
+        flying = pool.grab().toImage()
+        QTest.keyClick(pool, Qt.Key_Space)
+        QTest.keyClick(pool, Qt.Key_Left)
+        assert pool.motion.currentTime() == 650 and name in dialog.line.text()
+        pool.motion.setCurrentTime(pool.motion.duration() - 1)
+        assert not dialog.to_chat.isVisible()
+        pool.motion.setCurrentTime(pool.motion.duration())
+        qt.processEvents()
+        assert pool.geometry() == original and pool.grab().toImage() != flying
+        assert dialog.line.height() >= dialog.line.heightForWidth(dialog.line.width())
+    assert dialog.to_chat.isVisible() and "风帆座" in dialog.to_chat.story
+    assert "珊瑚星、浪花星、薄荷星" in dialog.to_chat.story
+    QTest.keyClick(pool, Qt.Key_Space)
+    assert not dialog.to_chat.isVisible() and "0 / 3" in dialog.act.text()
+    QTest.keyClick(pool, Qt.Key_Tab)
+    assert dialog.focusWidget() == dialog.bonus
+    QTest.keyClick(dialog.bonus, Qt.Key_Space)
+    assert not pool.isVisible() and pool.drift.state() == QTimeLine.NotRunning
+    assert "雾里" in dialog.windowTitle() and dialog.stage.step == 0
+    QTest.keyClick(dialog, Qt.Key_Return)
+    assert dialog.stage.step == 1
+
+
+def test_fishing_scaled_hits_skip_old_stars_and_pause_when_hidden(show):
+    dialog = show(("sea",), stars=True)
+    pool = dialog.pool
+    pool.setFixedSize(960, 450)
+    first, second = QPoint(190, 224), QPoint(770, 224)
+    QTest.mouseClick(pool, Qt.LeftButton, pos=QPoint(53, 224))
+    QTest.mouseClick(pool, Qt.RightButton, pos=first)
+    assert not pool.busy
+    QTest.mouseClick(pool, Qt.LeftButton, pos=first)
+    pool.motion.setCurrentTime(230)
+    QTest.mouseClick(pool, Qt.LeftButton, pos=second)
+    assert "珊瑚星" in dialog.line.text() and pool.motion.currentTime() == 230
+    dialog.hide()
+    assert pool.motion.state() == QAbstractAnimation.Paused and pool.drift.state() == QTimeLine.NotRunning
+    dialog.show()
+    assert pool.motion.state() == QAbstractAnimation.Running
+    pool.motion.setCurrentTime(pool.motion.duration())
+    QTest.mouseClick(pool, Qt.LeftButton, pos=first)
+    assert not pool.busy and "1 / 3" in dialog.act.text()
+    QTest.mouseClick(pool, Qt.LeftButton, pos=second)
+    assert "浪花星" in dialog.line.text()
+    dialog.bonus.click()
+    assert "月亮" in dialog.windowTitle() and not dialog.to_chat.isVisible()
+    dialog.bonus.click()
+    assert not pool.busy and "0 / 3" in dialog.act.text()
+    QTest.keyClick(pool, Qt.Key_Escape)
+    assert not dialog.isVisible() and pool.drift.state() == QTimeLine.NotRunning
+
+
+def test_every_star_order_has_its_own_draft_and_three_distinct_endings(show):
+    dialog = show(stars=True)
+    pool = dialog.pool
+    pool.setFixedSize(640, 360)
+    stars = (("珊瑚星", 88, 179), ("蜜糖星", 198, 82), ("薄荷星", 318, 153),
+             ("丁香星", 443, 81), ("浪花星", 552, 179))
+    stories = set()
+    endings = {}
+    for route in permutations(stars, 3):
+        for name, x, y in route:
+            QTest.mouseClick(pool, Qt.LeftButton, pos=QPoint(x, y))
+            assert pool.busy and name in dialog.line.text()
+            pool.motion.setCurrentTime(pool.motion.duration())
+        story = dialog.to_chat.story
+        assert dialog.to_chat.isVisible() and "、".join(s[0] for s in route) in story
+        stories.add(story)
+        ending = next(label for label in ("小鱼座", "贝壳座", "风帆座") if label in dialog.line.text())
+        assert ending in story
+        if ending not in endings:
+            endings[ending] = pool.grab(QRect(160, 34, 320, 166)).toImage()
+        dialog.next_button.click()
+        assert not dialog.to_chat.isVisible()
+    assert len(stories) == 60 and len(endings) == 3
+    fish, shell, sail = endings["小鱼座"], endings["贝壳座"], endings["风帆座"]
+    assert fish != shell and fish != sail and shell != sail

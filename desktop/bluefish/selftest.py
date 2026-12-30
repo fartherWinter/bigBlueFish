@@ -52,9 +52,16 @@ def verify_stories(fish):
         for _ in range(3):
             play.next_button.click()
         stage.motion.setCurrentTime(stage.motion.duration())
-        return (play.to_chat.isVisible() and "纸星灯" in play.to_chat.story
+        if not (play.to_chat.isVisible() and "纸星灯" in play.to_chat.story
                 and "暗号" not in play.to_chat.story and not stage.grab().isNull()
-                and not stage.pet.isNull() and stage.pet.toImage() != pose)
+                and not stage.pet.isNull() and stage.pet.toImage() != pose):
+            return False
+        play.bonus.click()
+        for _ in range(3):
+            play.next_button.click()
+            play.pool.motion.setCurrentTime(play.pool.motion.duration())
+        return (play.to_chat.isVisible() and "小鱼座" in play.to_chat.story
+                and not play.pool.grab().isNull())
     finally:
         play.close()
         play.deleteLater()

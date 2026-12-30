@@ -173,6 +173,41 @@ def test_try_hang_replace_and_put_away(fish, visit):
     assert not fish.settings.contains(LAMP) and fish.sprite.dive.saved == "complete"
 
 
+def test_journal_fishing_only_shares_the_finished_route_on_request(fish, visit, monkeypatch):
+    draft = fish.chat.draft
+    draft.setPlainText("等一颗星")
+    fish.sprite.set_passthrough(True)
+    assert fish.tides._save(PostOffice(received=frozenset({"sea"})))
+    record = fish.settings.value(MAIL)
+
+    def perform(play):
+        play.setAttribute(Qt.WA_DontShowOnScreen)
+        play.show()
+        pool = play.pool
+        assert pool.isVisible() and pool.hat
+        pool.setFixedSize(640, 360)
+        for p in (QPoint(552, 179), QPoint(198, 82), QPoint(443, 81)):
+            QTest.mouseClick(pool, Qt.LeftButton, pos=p)
+            pool.motion.setCurrentTime(pool.motion.duration())
+        assert draft.toPlainText() == "等一颗星" and not fish.chat.isVisible()
+        assert play.to_chat.isVisible()
+        fish.busy = True
+        play.to_chat.click()
+        assert play.isVisible() and draft.toPlainText() == "等一颗星"
+        fish.busy = False
+        play.to_chat.click()
+        assert not play.isVisible()
+
+    monkeypatch.setattr(Theater, "exec", perform)
+    visit(lambda book: button(book, "捞星星").click())
+    assert draft.toPlainText().startswith("等一颗星\n")
+    assert "浪花星、蜜糖星、丁香星" in draft.toPlainText() and "贝壳座" in draft.toPlainText()
+    draft.undo()
+    assert draft.toPlainText() == "等一颗星"
+    assert fish.settings.value(MAIL) == record and fish.sprite.passthrough
+    assert not fish.conversation.session.messages and not fish.conversation.memory.load()
+
+
 def test_mail_status_is_visible_alongside_existing_keepsakes(fish, visit, qt):
     fish.settings.setValue(KNOWN, True)
     assert fish.tides._save(PostOffice().send("sea", date.today() - timedelta(days=1)))

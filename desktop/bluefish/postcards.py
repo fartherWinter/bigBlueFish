@@ -129,24 +129,30 @@ def paint_moon(p, *, shoes=True, dropped=False):
     p.drawArc(QRectF(-6, 33, 12, 10), 192 * 16, 156 * 16)
 
 
-def paint_whale(p, *, marked=True, hat=True, curl=0., flick=0., paddle=0., blink=0., joy=0.):
+def paint_whale(p, *, marked=True, hat=True, curl=0., flick=0., paddle=0., blink=0., joy=0.,
+                turn=0.):
     """Neutral on paper. In water the flukes trail the bend of the tail stock."""
     joint = QTransform()
-    joint.translate(115 - 4 * curl ** 2, -18 - 33 * curl)
+    # At the midpoint of a turn the tail is behind the head, not a flattened profile.
+    side = 1 - turn
+    joint.translate((115 - 4 * curl ** 2) * side + 86 * turn, (-18 - 33 * curl) * side + 6 * turn)
     joint.rotate(-14 * curl - 10 * flick + 19 * min(0, curl) ** 2)
-    joint.scale(1, 1 + .18 * flick)
+    joint.scale(side, side * (1 + .18 * flick))
 
     def tail(x, y):
         return joint.map(QPointF(x, y))
 
-    body = QPainterPath(QPointF(-110, 6))
-    body.cubicTo(-110, -72, 0, -90 - 6 * curl, 43, -31 - 10 * curl)
-    body.cubicTo(QPointF(72, 10 - 19 * curl), QPointF(88 - 6 * curl ** 2, 16 - 30 * curl), tail(-8, 1))
+    nose = -110 + 24 * turn
+    body = QPainterPath(QPointF(nose, 6))
+    body.cubicTo(nose, -72, 0, -90 - 6 * curl * side, 43, -31 - 10 * curl * side - 24 * turn)
+    body.cubicTo(QPointF(72, (10 - 19 * curl) * side - 43 * turn),
+                 QPointF(88 - 6 * curl ** 2 * side - 2 * turn, (16 - 30 * curl) * side - 21 * turn),
+                 tail(-8, 1))
     body.cubicTo(tail(-42, 4), tail(-38, -27), tail(-48, -40))
     body.quadTo(tail(-14, -41), tail(-1, -16))
     body.quadTo(tail(6, -46), tail(40, -48))
     body.cubicTo(tail(30, -32), tail(43, -10), tail(7, -1))
-    body.cubicTo(108, 97 - 14 * curl, -110, 89, -110, 6)
+    body.cubicTo(108 - 22 * turn, 97 - 14 * curl * side - 8 * turn, nose, 89, nose, 6)
     water = shade(-64, 53, "#d0f7ff", "#487ccb")
     water.setColorAt(.31, QColor("#88cefc"))
     p.fillPath(body, water)
@@ -154,31 +160,40 @@ def paint_whale(p, *, marked=True, hat=True, curl=0., flick=0., paddle=0., blink
     p.setClipPath(body, Qt.IntersectClip)
     p.setPen(Qt.NoPen)
     p.setBrush(QColor("#e5fbff"))
-    p.drawEllipse(QRectF(-135, 28, 202, 108))
+    p.drawEllipse(QRectF(-135 + 34 * turn, 28, 202, 108))
     p.setBrush(QColor("#b8e6ff"))
     for x, y, r in ((-3, -35, 5), (10, -26, 3), (17, -33, 2), (27, -20, 4),
                     (45, -5, 3), (61, 7, 1.7), (81, 15, 2.4)):
-        p.drawEllipse(QPointF(x, y - 28 * curl * (x / 81) ** 2), r, r * .7)
+        p.drawEllipse(QPointF(x + 83 * turn, y - 28 * curl * (x / 81) ** 2), r, r * .7)
+    p.save()
+    p.translate(23 * turn, 0)
     p.setPen(outline("#d9ffffff", 5))
     highlight = QPainterPath(QPointF(-85, -39))
     highlight.quadTo(-74, -51, -53, -53)
     p.drawPath(highlight)
     p.drawPoint(QPointF(-43, -54))
+    p.restore()
     p.setPen(outline("#81efffff", 3))
     p.drawLine(tail(10, -16), tail(23, -33))
     p.drawLine(tail(-14, -16), tail(-29, -28))
     p.restore()
     p.strokePath(body, outline("#345d93", 3.5))
-    p.save()
-    p.translate(16, 13)
-    p.rotate(44 * paddle)
-    p.translate(-16, -13)
     fin = QPainterPath(QPointF(5, 11))
     fin.cubicTo(7, 44, 43, 57, 54, 46)
     fin.quadTo(27, 35, 29, 17)
-    p.fillPath(fin, shade(10, 51, "#77b5ea", "#b2e7f7"))
-    p.strokePath(fin, outline("#345d93", 3))
-    p.restore()
+    for direction in ((1, -1) if turn else (1,)):
+        p.save()
+        p.scale(direction, 1)
+        p.translate(16 + 54 * turn if direction == 1 else 70, 13)
+        p.rotate(44 * paddle - 19 * turn)
+        if direction == -1:
+            p.scale(turn, turn)
+        p.translate(-16, -13)
+        p.fillPath(fin, shade(10, 51, "#77b5ea", "#b2e7f7"))
+        p.strokePath(fin, outline("#345d93", 3))
+        p.restore()
+    p.save()
+    p.translate(57.5 * turn, 0)
     for x in (-84, -31):
         p.setPen(Qt.NoPen)
         p.setBrush(QColor("#ffafbb"))
@@ -200,10 +215,11 @@ def paint_whale(p, *, marked=True, hat=True, curl=0., flick=0., paddle=0., blink
         mouth.quadTo(-58, 20 - 14 * joy, -66 - joy, 8 - 3 * joy)
         p.fillPath(mouth, QColor("#cc5879"))
     p.strokePath(mouth, outline(INK, 3))
+    p.restore()
     if hat:
         p.save()
-        p.translate(-40, -60)
-        p.rotate(-9 - 5 * paddle)
+        p.translate(-40 * side, -60)
+        p.rotate((-9 - 5 * paddle) * side)
         paint_hat(p, marked)
         p.restore()
 
