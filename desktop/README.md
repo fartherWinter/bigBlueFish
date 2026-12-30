@@ -142,7 +142,9 @@ uv pip install --python .venv/Scripts/python.exe -r requirements.txt
 & .venv/Scripts/python.exe build.py --skip-prepare --check-install
 ```
 
-源码 ZIP 内带固定版本的上游 Python 源码，解压时请保留 `.cache/upstream`。首次构建需联网获取并校验动画、模型和便携 Inno Setup；直接运行源码用 `main.py`，会使用当前 Windows 用户的桌宠数据；只验证程序请用 `main.py --self-test`。`build.py` 不带参数时自动准备资源、冻结并自检，再生成 `dist/BigBlueFish-Setup.exe`、`dist/BigBlueFish-Source.zip` 和对应 SHA-256。`--check-install` 额外在临时目录安装并执行离线自检，不写快捷方式和卸载登记。自检不用真实 Key、不调用麦克风。
+从 GitHub 克隆或下载 ZIP 后，`prepare.py` 会通过 Git 获取固定版本的上游源码。由 `build.py` 生成的 `BigBlueFish-Source.zip` 则已包含该源码，解压时请保留 `.cache/upstream`。如果只想运行桌宠，安装依赖后依次运行 `prepare.py` 和 `main.py`，无需 `--installer`。
+
+首次构建需联网获取并校验动画、模型和便携 Inno Setup；直接运行源码用 `main.py`，会使用当前 Windows 用户的桌宠数据；只验证程序请用 `main.py --self-test`。`build.py` 不带参数时自动准备资源、冻结并自检，再生成 `dist/BigBlueFish-Setup.exe`、`dist/BigBlueFish-Source.zip` 和对应 SHA-256。`--check-install` 额外在临时目录安装并执行离线自检，不写快捷方式和卸载登记。自检不用真实 Key、不调用麦克风。
 
 完成完整构建后，以下命令从 `dist/BigBlueFish` 离线生成安装包，并在临时目录试装和自检，不修改已有的完整版单文件或本机安装。
 
