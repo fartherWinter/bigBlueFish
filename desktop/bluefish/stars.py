@@ -17,6 +17,7 @@ POINTS = (QPointF(88, 179), QPointF(198, 82), QPointF(318, 153),
           QPointF(443, 81), QPointF(552, 179))
 NAMES = ("珊瑚星", "蜜糖星", "薄荷星", "丁香星", "浪花星")
 COLORS = ("#ff897e", "#ffbd48", "#48e6b2", "#c498ff", "#4bbdff")
+CHASE_MS = (1800, 1800, 2650)
 
 
 def _reef(p, rng, side):
@@ -240,148 +241,21 @@ def _chase(p, seconds, hat, start, facing, target, t, final):
     p.restore()
 
 
-class StarPool(QWidget):
-    changed = Signal()
-
+class StarScene(QWidget):
     def __init__(self, hat):
         super().__init__()
         self.hat = hat
         self.setMinimumSize(384, 216)
-        self.setMouseTracking(True)
-        self.setFocusPolicy(Qt.StrongFocus)
-        self.drift = drift_clock(self)
-        self.motion = QVariantAnimation(self)
-        self.motion.setStartValue(0.)
-        self.motion.setEndValue(1.)
-        self.motion.valueChanged.connect(self.update)
-        self.motion.finished.connect(self.land)
-        self.reset()
-
-    def reset(self):
-        self.motion.stop()
-        self.caught = []
-        self.pos = QPointF(320, 268)
-        self.facing = -1
-        self.selected = 1
-        self.busy = False
-        self.notify()
 
     @property
     def complete(self):
         return len(self.caught) == 3
 
     @property
-    def action(self):
-        if self.complete:
-            return "再捞一次"
-        return "追星中…" if self.busy else "捞" + NAMES[self.selected]
-
-    @property
-    def line(self):
-        if self.complete:
-            return {
-                "小鱼座": "深深：小鱼座！嘘，别吓跑它，它正要游进我的画里。",
-                "风帆座": "深深：风帆座！下次寄信，就搭这艘船吧。",
-                "贝壳座": "深深：贝壳座！贴近一点，能听见星星在说悄悄话。",
-            }[constellation(self.caught)]
-        if self.busy:
-            return f"小鲸鱼朝{NAMES[self.selected]}游过去了……"
-        if self.caught:
-            names = "、".join(NAMES[i] for i in self.caught)
-            return f"捞到了{names}。再选一颗吧！"
-        return "深深：挑三颗星星，拼一张星图吧。点星星，或用左右键选、回车捞。"
-
-    @property
-    def recap(self):
-        return star_recap(self.caught)
-
-    def notify(self):
-        self.setAccessibleName(self.action)
-        self.setAccessibleDescription(self.line)
-        self.changed.emit()
-        self.update()
-
-    def move_selection(self, step):
-        self.selected = (self.selected + step) % len(POINTS)
-        while self.selected in self.caught:
-            self.selected = (self.selected + step) % len(POINTS)
-        self.notify()
-
-    def choose(self):
-        if self.busy:
-            return
-        self.setFocus()
-        if self.complete:
-            self.reset()
-            return
-        self.busy = True
-        self.unsetCursor()
-        self.motion.setDuration(2650 if len(self.caught) == 2 else 1800)
-        self.motion.start()
-        self.notify()
-
-    def land(self):
-        self.caught.append(self.selected)
-        self.pos = _rest(self.selected, self.complete)
-        self.facing = 1 if self.pos.x() < 320 else -1
-        self.busy = False
-        if self.complete:
-            self.notify()
-        else:
-            self.move_selection(1)
-
-    def keyPressEvent(self, event):
-        key = event.key()
-        if key in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
-            if not event.isAutoRepeat():
-                self.choose()
-        elif key in (Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down):
-            if not self.busy and not self.complete:
-                self.move_selection(1 if key in (Qt.Key_Right, Qt.Key_Down) else -1)
-        else:
-            super().keyPressEvent(event)
-
-    @property
     def scale(self):
         return min(self.width() / 640, self.height() / 360)
 
-    def hit(self, position):
-        if self.busy or self.complete:
-            return None
-        center = QPointF(self.width() / 2, self.height() / 2)
-        point = (position - center) / self.scale + QPointF(320, 180)
-        for i, pos in enumerate(POINTS):
-            if i not in self.caught and hypot(point.x() - pos.x(), point.y() - pos.y()) <= 32:
-                return i
-
-    def mouseMoveEvent(self, event):
-        target = self.hit(event.position())
-        self.setCursor(Qt.PointingHandCursor if target is not None else Qt.ArrowCursor)
-        if target is not None and target != self.selected:
-            self.selected = target
-            self.notify()
-
-    def mousePressEvent(self, event):
-        target = self.hit(event.position())
-        if event.button() == Qt.LeftButton and target is not None:
-            self.selected = target
-            self.choose()
-
-    def showEvent(self, event):
-        super().showEvent(event)
-        self.drift.start()
-        if self.busy:
-            self.motion.resume()
-
-    def hideEvent(self, event):
-        self.drift.stop()
-        if self.busy:
-            self.motion.pause()
-        super().hideEvent(event)
-
-    def paintEvent(self, event):
-        seconds = self.drift.currentTime() / 1000
-        t = self.motion.currentTime() / 1000 if self.busy else 0
+    def draw(self, seconds, t):
         with QPainter(self) as p:
             p.setRenderHints(QPainter.Antialiasing | QPainter.SmoothPixmapTransform)
             p.translate(self.width() / 2, self.height() / 2)
@@ -390,11 +264,13 @@ class StarPool(QWidget):
             p.setClipRect(QRectF(0, 0, 640, 360))
             _water(p, seconds / 12)
             self.paint_stars(p, t, seconds / 12)
+            pos = _rest(self.caught[-1], self.complete) if self.caught else QPointF(320, 268)
+            facing = 1 if pos.x() < 320 else -1
             if self.busy:
-                _chase(p, seconds, self.hat, self.pos, self.facing, self.selected, t, len(self.caught) == 2)
+                _chase(p, seconds, self.hat, pos, facing, self.selected, t, len(self.caught) == 2)
             else:
-                p.translate(self.pos)
-                p.scale(-self.facing * .58, .58)
+                p.translate(pos)
+                p.scale(-facing * .58, .58)
                 if self.complete:
                     p.rotate(14)
                 swim(p, seconds, hat=self.hat)
@@ -453,3 +329,134 @@ class StarPool(QWidget):
             star(p, 0, 0, radius, 9 * wave, color=COLORS[i])
             p.restore()
         _burst(p, POINTS[self.selected], (t - 1.04) / .55, COLORS[self.selected])
+
+
+class StarPool(StarScene):
+    changed = Signal()
+
+    def __init__(self, hat):
+        super().__init__(hat)
+        self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.drift = drift_clock(self)
+        self.motion = QVariantAnimation(self)
+        self.motion.setStartValue(0.)
+        self.motion.setEndValue(1.)
+        self.motion.valueChanged.connect(self.update)
+        self.motion.finished.connect(self.land)
+        self.reset()
+
+    def reset(self):
+        self.motion.stop()
+        self.caught = []
+        self.selected = 1
+        self.busy = False
+        self.notify()
+
+    @property
+    def action(self):
+        if self.complete:
+            return "再捞一次"
+        return "追星中…" if self.busy else "捞" + NAMES[self.selected]
+
+    @property
+    def line(self):
+        if self.complete:
+            return {
+                "小鱼座": "深深：小鱼座！嘘，别吓跑它，它正要游进我的画里。",
+                "风帆座": "深深：风帆座！下次寄信，就搭这艘船吧。",
+                "贝壳座": "深深：贝壳座！贴近一点，能听见星星在说悄悄话。",
+            }[constellation(self.caught)]
+        if self.busy:
+            return f"小鲸鱼朝{NAMES[self.selected]}游过去了……"
+        if self.caught:
+            names = "、".join(NAMES[i] for i in self.caught)
+            return f"捞到了{names}。再选一颗吧！"
+        return "深深：挑三颗星星，拼一张星图吧。点星星，或用左右键选、回车捞。"
+
+    @property
+    def recap(self):
+        return star_recap(self.caught)
+
+    def notify(self):
+        self.setAccessibleName(self.action)
+        self.setAccessibleDescription(self.line)
+        self.changed.emit()
+        self.update()
+
+    def move_selection(self, step):
+        self.selected = (self.selected + step) % len(POINTS)
+        while self.selected in self.caught:
+            self.selected = (self.selected + step) % len(POINTS)
+        self.notify()
+
+    def choose(self):
+        if self.busy:
+            return
+        self.setFocus()
+        if self.complete:
+            self.reset()
+            return
+        self.busy = True
+        self.unsetCursor()
+        self.motion.setDuration(CHASE_MS[len(self.caught)])
+        self.motion.start()
+        self.notify()
+
+    def land(self):
+        self.caught.append(self.selected)
+        self.busy = False
+        if self.complete:
+            self.notify()
+        else:
+            self.move_selection(1)
+
+    def keyPressEvent(self, event):
+        key = event.key()
+        if key in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
+            if not event.isAutoRepeat():
+                self.choose()
+        elif key in (Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down):
+            if not self.busy and not self.complete:
+                self.move_selection(1 if key in (Qt.Key_Right, Qt.Key_Down) else -1)
+        else:
+            super().keyPressEvent(event)
+
+    def hit(self, position):
+        if self.busy or self.complete:
+            return None
+        center = QPointF(self.width() / 2, self.height() / 2)
+        point = (position - center) / self.scale + QPointF(320, 180)
+        for i, pos in enumerate(POINTS):
+            if i not in self.caught and hypot(point.x() - pos.x(), point.y() - pos.y()) <= 32:
+                return i
+
+    def mouseMoveEvent(self, event):
+        target = self.hit(event.position())
+        self.setCursor(Qt.PointingHandCursor if target is not None else Qt.ArrowCursor)
+        if target is not None and target != self.selected:
+            self.selected = target
+            self.notify()
+
+    def mousePressEvent(self, event):
+        target = self.hit(event.position())
+        if event.button() == Qt.LeftButton and target is not None:
+            self.selected = target
+            self.choose()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.drift.start()
+        if self.busy:
+            self.motion.resume()
+
+    def hideEvent(self, event):
+        self.drift.stop()
+        if self.busy:
+            self.motion.pause()
+        super().hideEvent(event)
+
+    def paintEvent(self, event):
+        seconds = self.drift.currentTime() / 1000
+        t = self.motion.currentTime() / 1000 if self.busy else 0
+        self.draw(seconds, t)

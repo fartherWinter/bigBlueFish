@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 
 from .starindex import StarIndex
 from .starprint import paint_card
+from .starreplay import StarReplay
 from .stars import NAMES, constellation, star_recap
 from .story_chat import StoryButton
 from .whale import drift_clock
@@ -128,6 +129,9 @@ class StarBook(QDialog):
         self.browse = QPushButton("星图目录")
         self.browse.clicked.connect(self.open_index)
         heading.addWidget(self.browse)
+        self.replay = QPushButton("重温星路", objectName="quiet")
+        self.replay.clicked.connect(self.open_replay)
+        heading.addWidget(self.replay)
         heading.addStretch()
         self.previous = QPushButton("上一张", objectName="quiet")
         self.previous.clicked.connect(lambda: self.turn(-1))
@@ -171,6 +175,13 @@ class StarBook(QDialog):
             self.index = panel.grid.currentRow()
             self.turn(0)
         panel.deleteLater()
+        self.view.drift.setPaused(False)
+
+    def open_replay(self):
+        replay = StarReplay(self.view.card, self)
+        self.view.drift.setPaused(True)
+        replay.exec()
+        replay.deleteLater()
         self.view.drift.setPaused(False)
 
     def turn(self, step):

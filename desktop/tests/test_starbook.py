@@ -1,7 +1,7 @@
 from datetime import date
 
 import pytest
-from PySide6.QtCore import QSettings, QSize, Qt, QTimeLine
+from PySide6.QtCore import QAbstractAnimation, QSettings, QSize, Qt, QTimeLine
 from PySide6.QtGui import QImage, QImageReader
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QFileDialog, QMessageBox
@@ -9,11 +9,58 @@ from PySide6.QtWidgets import QFileDialog, QMessageBox
 from bluefish.postoffice import PostOffice
 from bluefish.starbook import STARBOOK, StarBook, StarCard
 from bluefish.starindex import StarIndex
+from bluefish.starreplay import StarReplay
 from bluefish.theater import Theater
 from bluefish.tides import Tides
 
 FISH = StarCard((1, 2, 3), date(2026, 12, 1), True)
 SAIL = StarCard((1, 4, 0), date(2026, 12, 2), False)
+
+
+@pytest.mark.parametrize("card", [FISH, SAIL])
+def test_starbook_replay_seeks_pauses_and_returns_to_original_card(fish, monkeypatch, card):
+    assert fish.tides.album.save((FISH, SAIL))
+    book = StarBook(fish.tides.album, card, fish.sprite)
+    book.setAttribute(Qt.WA_DontShowOnScreen)
+    book.show()
+    raw = fish.settings.value(STARBOOK)
+
+    def watch(replay):
+        replay.setAttribute(Qt.WA_DontShowOnScreen)
+        replay.show()
+        scene = replay.scene
+        assert scene.hat == card.hat and scene.selected == card.route[0]
+        assert replay.clock.state() == QAbstractAnimation.Running
+        replay.timeline.setValue(3100)
+        QTest.keyClick(replay.play, Qt.Key_Space)
+        assert replay.clock.state() == QAbstractAnimation.Paused
+        assert scene.caught == [card.route[0]] and scene.selected == card.route[1]
+        pose = scene.grab().toImage()
+        replay.timeline.setValue(6500)
+        assert scene.selected == card.route[2] and scene.grab().toImage() != pose
+        replay.timeline.setValue(3100)
+        assert scene.grab().toImage() == pose and replay.play.text() == "继续"
+        replay.hide()
+        replay.show()
+        assert replay.clock.state() == QAbstractAnimation.Paused
+        replay.play.click()
+        replay.hide()
+        assert replay.clock.state() == QAbstractAnimation.Paused
+        replay.show()
+        assert replay.clock.state() == QAbstractAnimation.Running
+        replay.timeline.setValue(replay.timeline.maximum())
+        assert replay.play.text() == "再看一次" and tuple(scene.caught) == card.route
+        assert scene.complete and not scene.grab().isNull()
+        replay.play.click()
+        assert not scene.caught and replay.timeline.value() == 0
+        QTest.keyClick(replay, Qt.Key_Escape)
+        assert not replay.isVisible() and replay.clock.state() != QAbstractAnimation.Running
+
+    monkeypatch.setattr(StarReplay, "exec", watch)
+    book.open_replay()
+    assert book.view.card == card and book.view.drift.state() == QTimeLine.Running
+    assert fish.settings.value(STARBOOK) == raw and not fish.chat.draft.toPlainText()
+    book.close()
 
 
 @pytest.mark.parametrize("action", ["click", "enter", "escape"])
