@@ -398,6 +398,7 @@ class Theater(QDialog):
         super().__init__(parent, Qt.Dialog | Qt.WindowStaysOnTopHint)
         self.album = album
         self.open_card = None
+        self.open_voyage = False
         self.setObjectName("theater")
         self.setStyleSheet(PLAYBILL)
         self.resize(688, 528)
@@ -422,6 +423,10 @@ class Theater(QDialog):
         self.switch = QPushButton(objectName="quiet")
         self.switch.clicked.connect(lambda: self.change_act(not self.stage.second))
         title.addWidget(self.switch)
+        self.sail = QPushButton("去第三幕", objectName="quiet")
+        self.sail.setToolTip("星潮夜航")
+        self.sail.clicked.connect(self.depart)
+        title.addWidget(self.sail)
         self.hunt = QPushButton(objectName="quiet")
         self.trails = QMenu(self.hunt)
         self.trails.aboutToShow.connect(self.fill_trails)
@@ -433,6 +438,8 @@ class Theater(QDialog):
         self.bonus = QPushButton("捞星星", objectName="quiet")
         self.bonus.clicked.connect(self.toggle_bonus)
         title.addWidget(self.bonus)
+        for button in (self.switch, self.sail, self.bonus):
+            button.setStyleSheet("padding:5px 3px;")
         panel.addLayout(title)
         self.line = QLabel(wordWrap=True, alignment=Qt.AlignLeft | Qt.AlignVCenter)
         panel.addWidget(self.line)
@@ -458,7 +465,8 @@ class Theater(QDialog):
         panel.addLayout(actions)
         for button in self.findChildren(QPushButton):
             button.setCursor(Qt.PointingHandCursor)
-        self.setTabOrder(self.switch, self.hunt)
+        self.setTabOrder(self.switch, self.sail)
+        self.setTabOrder(self.sail, self.hunt)
         self.setTabOrder(self.hunt, self.keep)
         self.setTabOrder(self.keep, self.bonus)
         self.setTabOrder(self.bonus, close)
@@ -478,6 +486,10 @@ class Theater(QDialog):
         else:
             self.stage.advance()
 
+    def depart(self):
+        self.open_voyage = True
+        self.accept()
+
     def toggle_bonus(self):
         if self.scenes.currentWidget() == self.pool:
             self.change_act(self.stage.second)
@@ -486,6 +498,7 @@ class Theater(QDialog):
         self.setWindowTitle("番外 · 小鲸鱼捞星星")
         self.bonus.setText("回第二幕" if self.stage.second else "回第一幕")
         self.switch.hide()
+        self.sail.hide()
         self.knock.hide()
         self.pool.reset()
         self.pool.setFocus()
@@ -587,6 +600,7 @@ class Theater(QDialog):
         self.knock.setVisible(stage.step == 1 and stage.knows_knock)
         self.knock.setText("再敲一下" if stage.knocked else "敲敲水面")
         finished = stage.step == 3 and stage.motion.currentValue() == 1.
+        self.sail.setVisible(finished and stage.second)
         if finished:
             self.to_chat.set_story(self.recap)
         self.to_chat.setVisible(finished)

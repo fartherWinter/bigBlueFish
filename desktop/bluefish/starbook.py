@@ -130,6 +130,7 @@ class StarBook(QDialog):
         self.setWindowTitle("深深 · 潮汐星图册")
         self.resize(756, 614)
         self.album = album
+        self.sail_card = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 12, 18, 14)
         layout.setSpacing(10)
@@ -160,12 +161,16 @@ class StarBook(QDialog):
         close.clicked.connect(self.reject)
         remove = QPushButton("移出图册", objectName="danger")
         remove.clicked.connect(self.remove)
+        self.sail = QPushButton("按图出航")
+        self.sail.setToolTip("在第三幕《星潮夜航》里沿这张星图出发")
+        self.sail.clicked.connect(self.set_sail)
         self.to_chat = StoryButton(self, "")
         self.export = QPushButton("保存图片…", objectName="primary")
         self.export.clicked.connect(self.save_image)
         actions.addWidget(close)
         actions.addWidget(remove)
         actions.addStretch()
+        actions.addWidget(self.sail)
         actions.addWidget(self.to_chat)
         actions.addWidget(self.export)
         layout.addLayout(actions)
@@ -176,6 +181,10 @@ class StarBook(QDialog):
         QShortcut(Qt.Key_Right, self, activated=lambda: self.turn(1))
         self.index = album.cards.index(card) if card else 0
         self.turn(0)
+
+    def set_sail(self):
+        self.sail_card = self.view.card
+        self.accept()
 
     def open_index(self):
         panel = StarIndex(self.album.cards, self.index, self)

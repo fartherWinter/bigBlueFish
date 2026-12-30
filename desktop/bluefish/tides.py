@@ -13,6 +13,7 @@ from .postcards import CAPTIONS, Postcard
 from .postoffice import ROUTES, PostOffice
 from .starbook import STARBOOK, StarAlbum, StarBook
 from .theater import Theater
+from .voyage import Voyage
 
 MAIL = "stories/postoffice/v1"
 HINTS = "stories/postoffice/hints"
@@ -176,12 +177,23 @@ class Tides:
         play.deleteLater()
         if card:
             self.starbook(card)
+        elif play.open_voyage:
+            self.voyage()
 
     def starbook(self, card=None):
         book = StarBook(self.album, card, self.sprite)
         book.to_chat.share = self.share_story
         book.exec()
+        selected = book.sail_card
         book.deleteLater()
+        if selected:
+            self.voyage(selected)
+
+    def voyage(self, card=None):
+        play = Voyage(card, "sea" in self.received, self.sprite)
+        play.to_chat.share = self.share_story
+        play.exec()
+        play.deleteLater()
 
     def journal(self):
         dive = self.sprite.dive
@@ -198,7 +210,8 @@ class Tides:
             book.add_entry("stars", f"星图册 · {len(self.album.cards)} 张", self.starbook)
         book.add_action("看看海底", self.theater)
         book.add_action("雾里那一盏", partial(self.theater, second=True))
-        book.add_action("捞星星", partial(self.theater, stars=True), primary=True)
+        book.add_action("捞星星", partial(self.theater, stars=True))
+        book.add_action("星潮夜航", self.voyage, primary=True)
         if not self.mail:
             book.mail_status("暂时读不懂信件，原信件已保留。")
         elif self.mail.pending:

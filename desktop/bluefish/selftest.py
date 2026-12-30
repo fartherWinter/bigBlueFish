@@ -18,6 +18,7 @@ from .paths import FISH, MODEL
 from .postoffice import PostOffice
 from .starbook import StarBook
 from .theater import Theater
+from .voyage import Voyage
 from .windows import Preferences
 
 
@@ -76,11 +77,28 @@ def verify_stories(fish, root):
     album.show()
     try:
         path = root / "小鱼座.png"
-        return (not album.view.grab().isNull() and album.view.card.export(path)
-                and QImage(str(path)).size() == QSize(2160, 1440))
+        if (album.view.grab().isNull() or not album.view.card.export(path)
+                or QImage(str(path)).size() != QSize(2160, 1440)):
+            return False
+        album.sail.click()
+        card = album.sail_card
+        if card != fish.tides.album.cards[0]:
+            return False
     finally:
         album.close()
         album.deleteLater()
+    voyage = Voyage(card, parent=fish.sprite)
+    voyage.setAttribute(Qt.WA_DontShowOnScreen)
+    voyage.show()
+    try:
+        for _ in card.route:
+            voyage.next_button.click()
+            voyage.stage.motion.setCurrentTime(voyage.stage.motion.duration())
+        return (voyage.to_chat.isVisible() and card.name in voyage.to_chat.story
+                and not voyage.stage.grab().isNull())
+    finally:
+        voyage.close()
+        voyage.deleteLater()
 
 
 def verify(app):

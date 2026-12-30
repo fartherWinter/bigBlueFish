@@ -13,6 +13,7 @@ from bluefish.postoffice import PostOffice
 from bluefish.starbook import STARBOOK, StarBook, StarCard
 from bluefish.theater import Theater
 from bluefish.tides import EXTRAS, LAMP, MAIL, Tides
+from bluefish.voyage import Voyage
 
 
 def button(dialog, title):
@@ -261,6 +262,45 @@ def test_journal_starbook_turns_and_drafts_only_the_current_page(fish, qt, visit
     draft.undo()
     assert draft.toPlainText() == "来看这张" and fish.settings.value(STARBOOK) == raw
     assert not fish.conversation.session.messages and not fish.conversation.memory.load()
+
+
+def test_journal_voyage_needs_no_album_and_can_follow_the_fog(fish, visit, monkeypatch):
+    opened = []
+
+    def watch(play):
+        play.setAttribute(Qt.WA_DontShowOnScreen)
+        play.show()
+        opened.append(play.stage.hat)
+        assert play.switch.isVisible()
+        play.switch.click()
+        assert "风帆座" in play.act.text()
+        play.reject()
+
+    def after_fog(play):
+        play.setAttribute(Qt.WA_DontShowOnScreen)
+        play.show()
+        for _ in range(3):
+            play.next_button.click()
+        assert not play.sail.isVisible()
+        play.stage.motion.setCurrentTime(play.stage.motion.duration())
+        assert play.sail.isVisible()
+        play.bonus.click()
+        assert not play.sail.isVisible()
+        play.bonus.click()
+        assert not play.sail.isVisible()
+        for _ in range(3):
+            play.next_button.click()
+        play.stage.motion.setCurrentTime(play.stage.motion.duration())
+        QTest.keyClick(play.sail, Qt.Key_Space)
+        assert not play.isVisible()
+
+    monkeypatch.setattr(Voyage, "exec", watch)
+    monkeypatch.setattr(Theater, "exec", after_fog)
+    visit(lambda book: button(book, "星潮夜航").click())
+    assert fish.tides._save(PostOffice(received=frozenset({"sea"})))
+    visit(lambda book: button(book, "雾里那一盏").click())
+    assert opened == [False, True] and not fish.settings.contains(STARBOOK)
+    assert not fish.chat.draft.toPlainText()
 
 
 def test_hat_loses_its_source_after_clearing_the_mail(fish, visit, monkeypatch):

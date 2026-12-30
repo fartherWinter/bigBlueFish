@@ -116,6 +116,7 @@ class Journal(QDialog):
         self.setWindowTitle("深深 · 潮汐手账")
         self.setStyleSheet("""
             QPushButton#mode {padding:5px 12px;}
+            QPushButton#play {padding:7px 9px;}
             QPushButton#keepsake {text-align:left; padding:6px 12px; border-radius:10px;}
             QLabel#heading {font-size:16px;}
             QLabel#subtle {font-size:13px;}
@@ -225,7 +226,7 @@ class Journal(QDialog):
         self.entries.addWidget(button, *divmod(self.entries.count(), 2))
 
     def add_action(self, title, callback, *, primary=False):
-        button = QPushButton(title, objectName="primary" if primary else "")
+        button = QPushButton(title, objectName="primary" if primary else "play")
         button.clicked.connect(partial(self._choose, callback))
         self.actions.addWidget(button)
 
